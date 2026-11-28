@@ -3,6 +3,7 @@
 // contains the undealt deck and every opponent's private cards.
 import { holeKey } from '@/config/handNames'
 import { beatenBy, outs } from '@/lib/askCoach/board'
+import { lineFacts } from '@/lib/askCoach/line'
 import { madeHandLabel, madeHandWords } from '@/lib/askCoach/made'
 import type { SeatId } from '@/config/positions'
 import {
@@ -421,14 +422,10 @@ export function describeHand(hand: HandState | null, context: HandContext) {
     // Bet/raise amounts are TOTAL commitment this street; callAmount is the
     // additional chips to pay, already capped at the actor's remaining stack.
     availableActions: legal ? { playerId: actor, ...legal } : null,
-    actionHistory: (hand.actions ?? []).map((action) => ({
-      playerId: action.playerId,
-      street: action.street,
-      type: action.type,
-      committedTo: action.to,
-      name: hand.players.find((player) => player.id === action.playerId)?.name ?? null,
-      position: seatPositions.get(action.playerId) ?? null,
-    })),
+    // The story of the hand: who raised, who bet and called on each street, what
+    // the hero faces now and whether the hero acts last (`line.ts`). It replaces
+    // the raw action log, which the model had to read the story out of itself.
+    line: lineFacts(hand, context.heroId, seatPositions),
     // Public results only: never the evaluations wholesale (a folded hand's
     // stays secret), never the review format's all-player hole array.
     // `shownHands` is what the felt turned face up, each with its name.

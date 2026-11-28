@@ -190,7 +190,7 @@ test('several real moves give fresh unfinished descriptions without mutating ear
     const legal = legalActions(hand)!
     hand = applyAction(hand, { type: legal.canCheck ? 'check' : 'call' })
     const described = describeHand(hand, context)!
-    t.is(described.actionHistory.length, i)
+    t.is(described.line.story.split(/,|\. /).length, i)
     t.false(described.complete)
     streets.add(described.street)
   }
@@ -282,27 +282,12 @@ test('pot odds are the call over the pot after calling', (t) => {
   t.is(result.hero?.potOdds, 20 / 90)
 })
 
-test('action history names each actor and their position', (t) => {
+test('the story names each actor and their position, in place of the raw log', (t) => {
   let hand = applyAction(deal(), { type: 'call' })
   hand = applyAction(hand, { type: 'fold' })
-  t.deepEqual(describeHand(hand, context)!.actionHistory, [
-    {
-      playerId: 'hero',
-      street: 'preflop',
-      type: 'call',
-      committedTo: 10,
-      name: 'Hero',
-      position: 'BTN',
-    },
-    {
-      playerId: 'ai1',
-      street: 'preflop',
-      type: 'fold',
-      committedTo: 5,
-      name: 'One',
-      position: 'SB',
-    },
-  ])
+  const described = describeHand(hand, context)!
+  t.is(described.line.story, 'Preflop: you (BTN) limped, One (SB) folded.')
+  t.false('actionHistory' in described)
 })
 
 const dealDeep = (stacks: [number, number, number]) =>

@@ -84,10 +84,13 @@ Measured on four made-up spots (2026-11-16):
 
 About 2,480 tokens in and 100–220 out (2026-11-18, with the charts): roughly 0.7 cents a
 question before caching. A follow-up sends the whole conversation again, about 200
-tokens more each time.
+tokens more each time. Since 2026-11-28 the rules are about 1,900 tokens (the betting
+rules and the story's description), which the cache carries, and the hand is about 120
+tokens smaller on a hand with ten actions: the story in words replaced the raw action
+log (measured in characters, `pnpm coach-spots --dry`).
 
 **Caching.** The fixed rules (`COACH_SYSTEM`, 1,197 tokens by the API's count,
-2026-11-18, about 100 more since the board facts) carry the only cache mark, so every question shares one entry, whatever its
+2026-11-18; about 1,900 by character count since 2026-11-28) carry the only cache mark, so every question shares one entry, whatever its
 length setting or notes. The entry lasts 5 minutes from its last use. A question within
 5 minutes of the last one reads the rules for about 0.01 cents instead of 0.24, so it
 costs about a third less. The first question after a pause writes them for about 0.06
@@ -104,9 +107,12 @@ when it is not the hero's turn or the run is over; the description's own equity,
 odds and hand name rather than its own arithmetic; the opening chart's play or the shove
 chart's for a first move before the flop ([The opening chart](#the-opening-chart)); after
 the flop, the board facts for what beats the hero and the outs ([After the
-flop](#after-the-flop-the-board-facts)); legal
+flop](#after-the-flop-the-board-facts)); the story of the hand for who raised, who has
+the initiative, what the hero faces and who acts last ([The story of the
+hand](#the-story-of-the-hand)); the betting rules for why a bet is made at all
+([Betting after the flop](#betting-after-the-flop-the-rules)); legal
 actions only; reads only when present; never a guessed card; chips without a currency
-sign. Then the player's
+sign; nothing about earlier hands, which the coach does not have. Then the player's
 length, then the player's notes, told to yield to the rules. The user message is
 `{ hand }`, exactly as the game sent it (at showdown every face-up hand is named, the
 losers' too: unnamed, the model ranked a losing straight itself and corrected itself
@@ -235,6 +241,12 @@ opening chart: the game works the poker out and the model explains it.
   is the board's eights and the ace only a kicker. Now it reads "A pair of eights. The
   eights are on the board, not from your cards. Your ace (As) and five (5c) play only
   as kickers." The brief says the hand the same way ("You have a pair of eights.").
+  Since 2026-11-28 it also says where a pair or three of a kind stands, in the words a
+  player learns them by: "A pair of kings, top pair.", "second pair", "middle pair",
+  "bottom pair", "an overpair to the board", "an underpair: the board has one card
+  above it", "a set" or "trips". The betting rules turn on exactly these words (top
+  pair with a weak kicker is a medium hand; a set is strong), so the game says them
+  rather than leaving the model to place the pair against the board.
 - **`hero.beatenBy`:** every holding that beats the hero's hand on this board right now,
   grouped by the hand it makes, strongest first, with the count out of every holding the
   hero can't rule out. A group lists its hole-card classes ("KK", "KJ", "AKs" when only
@@ -257,6 +269,99 @@ Mystery Card is face down.
 asks: 1,035 holdings and 46 cards through `rank7`'s fast evaluator. Left out on purpose:
 the hands behind now that could pass the hero later. The equity already weighs them, and
 listing them is where the question would start to grow.
+
+## The story of the hand
+
+From 2026-11-28 the description carries `hand.line` (`src/lib/askCoach/line.ts`) in
+place of the raw action log it used to send (`actionHistory`, one record per action).
+It is read off the engine's own log through the pure helpers the table's AI reads its
+own story with (`lib/poker/ai/line.ts`: `preflopAggressor`, `checkRaised`), so the
+coach and the bots agree on who raised.
+
+- **`line.story`:** who did what, street by street, in order, in words: "Preflop: Dana
+  (HJ) raised to 30, you (CO) called, Sam (BB) called. Flop: Sam checked, Dana bet 60,
+  you called, Sam folded. Turn: Dana checked." The hero is "you"; a preflop call of the
+  big blind is a limp. It holds everything the raw log held, in about half the
+  characters, and in the order a player would tell it.
+- **`line.preflop`:** how many raises there were (0 is a limped pot, 2 a three-bet
+  pot) and the last preflop raiser.
+- **`line.lastAggressor`:** who made the last bet or raise of the hand, and on which
+  street: who has the initiative.
+- **`line.streetUnbet`** and **`line.liveOpponents`**.
+- **`line.hero`:** whether the hero has the initiative, the streets the hero bet or
+  raised (`betOn`: a flop bet after a preflop raise is a continuation bet, a turn bet
+  after it a second barrel), `actsLast` (whether the hero acts after every opponent
+  still in, on each street after the flop), and `facing`: what the hero owes now, a
+  bet, a raise or a check-raise, who made it, and whether it came after the hero's own
+  bet. Null once the hero folds or the hand is over; the story goes on, for explaining
+  a finished hand.
+
+Why: the model was handed the log and left to work the story out of it, and that is
+where it slipped. On a live hand (2026-11-18) it called the cutoff out of position
+against a hijack raise with every position in the log in front of it; the chart's
+`position` field fixed that one spot, and this fixes the rest of them. A check-raise,
+a three-bet pot, who holds the initiative and who closes the street are facts the log
+determines completely, so the game states them and the rules tell the model to take
+them from here and nowhere else. Nothing in the line names a card
+(`tests/askCoachLine.test.ts`).
+
+**Not in it, on purpose:** an opponent's range. What a call or a raise says about a
+hand is a likelihood, and the rules tell the model to say it as one, from this hand's
+story and the reads only. And nothing about earlier hands: the coach has no memory of
+how the player or anybody else played before this deal, and the rules say so, so it
+cannot claim the table has noticed a pattern or prescribe a play to fix a history it
+does not have. A balanced-play idea (checking a strong hand sometimes) is given as
+general advice.
+
+## Betting after the flop (the rules)
+
+Until 2026-11-28 the only decision rule the model had was the call rule, equity against
+pot odds, and nothing said what decides a bet. Played against that, "equity 78%,
+nothing to call" with second pair on the turn reads as a bet, and so does the same
+hand on the river: the model bet medium hands every street because the number was
+good, rarely bet a missed flop as the raiser (no rule said a continuation bet is
+standard), and had no words for pot control, bluff-catching or checking a strong hand.
+These were the player's observations; the inputs bore them out, and the spot harness
+below reproduces each one.
+
+The rules now carry a short betting block, general poker and not Pip's bots (the
+bots' code was read only to learn what facts the engine already derives; nothing here
+is tuned to how they fold):
+
+- A bet needs one of three reasons, named in the answer: value (worse hands call),
+  a bluff or semi-bluff (better hands fold, and the story is credible: initiative, a
+  board that fits the raiser's range, few opponents, a weak line from them, reads that
+  do not say they never fold), or protection. With no reason, check.
+- Medium hands (second pair, a weak kicker, an underpair, top pair facing a raise, a
+  hand roughly a fifth or more of holdings already beat, by `hero.beatenBy`) are
+  usually a check: pot control, let a weaker hand bluff, keep a call open. One bet for
+  value against a caller is fine; a second barrel needs its own reason, and a good
+  equity number alone is not one.
+- The preflop raiser's continuation bet against one or two callers on a board that fits
+  the raiser is the standard play even with a missed hand; multiway, on a board that
+  fits the callers, or against a read that says they rarely fold, check.
+- A strong hand checks when nobody weaker can call, when the raiser behind will bet,
+  or when a bet only folds out the hands it beats; said only when it is the best play.
+- A raise or check-raise after the hero's own bet is the strongest line: fold medium
+  hands, continue with strong hands and good draws.
+- Out of position check more; in position a check closes the street.
+- An opponent's line suggests a likelihood, never a fact. One action, the reason that
+  decides it; an alternative only when the decision is close.
+
+`hero.beatenBy`'s share of holdings is the absolute strength the rules lean on (top
+pair on a dry board is beaten by about a twentieth of holdings; second pair by about a
+sixth; a missed draw by most), and `hero.equity` stays the number against what these
+opponents likely hold. The two together are what the model had before; what is new is
+being told which question each answers.
+
+**The spot harness.** `pnpm coach-spots` (`scripts/coach-spots.ts`) builds seven fixed
+postflop spots with the real engine and description (a second barrel with second pair,
+a continuation bet after missing, the same missed hand multiway, a set out of position,
+top pair weak kicker check-raised, top pair on the river against a caller, a missed
+draw on the river against a folder) and prints what the model sees (`--dry`) or, with
+`ANTHROPIC_API_KEY`, the coach's answer to each, about a cent a spot. Run it at two
+commits to compare. It is not a test and not in the gate: a model's answer is not a
+fact to assert.
 
 ## The player's settings
 
@@ -468,7 +573,8 @@ The coach also reads upstream code it does not change: `table.ts` reads the game
 (`hand`, `handIndex`, `heroEquity`, `venue`, `seats`, `seatStats`, `status`, `place`,
 `blindLevel`), `useProfile().castRecords` and `deriveReads`; `hand.ts` uses
 `evaluateHand`, `handPhrase` and `ordinal`, and for the first-in spot `firstInSpot`,
-`holeKey` and the shove chart's `nashFor`, `shoveEv` and `classOf`. The type check catches a renamed field.
+`holeKey` and the shove chart's `nashFor`, `shoveEv` and `classOf`; `line.ts` uses the
+AI's own `preflopAggressor` and `checkRaised` (`lib/poker/ai/line.ts`). The type check catches a renamed field.
 `tests/askCoachHooks.test.ts` fails the gate if a merge drops the `AppBoot` wiring, the
 table or Settings mounts, puts coach code into the game store, or changes how
 `PlayerDialog` derives reads. It reads source, so after a merge still ask the coach once.
@@ -499,4 +605,6 @@ who pays (docs/membership.md already lists coaching among what the membership se
 | Automated, 2026-11-18, calling an all-in | 107 pass with the 3 added. `askCoachHand` (2 more; one earlier case moved): a six big blind shove from a real hand gives `callChart` equal to the shove chart's own range, value and margin for the big blind; a forty big blind all-in has none; a covered hero reads the chart at its own stack. `askCoachSolver` (1 more): the advice line for call and fold, none for close or a deep all-in, and the raise chart never answering an all-in |
 | By hand, 2026-11-18, heads-up, deployed (`30195af`) | The Challenge, two-handed at 67 big blinds. On the button with 8-3 suited the game sent `firstIn` with two players dealt, the chart mixes a raise and a limp there, so the model chose: "Call 60.", with the pattern and "you act last after the flop". The big blind's two spots, replayed against the live service with hands built to match: Q-7 offsuit against a raise to 300, "Call 180."; 7-2 offsuit after a limp, "Check."; aces after a limp, "Raise to 420."; each line from the service in 0.07 to 0.14 s, each reason with the big blind acting first after the flop |
 | By hand, 2026-11-18, caching, not deployed | `streamCoach` run in Node against the real API with the same flop hand twice, seconds apart, Standard then Teach me: the first wrote the rules to the cache (`cacheWriteTokens` 1,199, 156 uncached in, 110 out), the second read them (`cacheReadTokens` 1,199, 192 uncached in, 314 out), so the two lengths share one entry. `askCoach` checks the mark sits on the rules alone and the cache counts reach the log |
-| Unverified | The notes as the model applies them (Teach me ran to seven sentences once, one over its six), a refused API key, the rate limit as the player sees it, the bulb on a real phone (touch); follow-ups against the real model, the sheet on a real iPhone with the keyboard and dictation open (the visual-viewport sizing), and the sheet in Firefox and Safari |
+| Automated, 2026-11-28, the story and the betting rules | 132 pass with the 12 added. `askCoachLine` (10): a single-raised pot with the hero the raiser in position and checked to (story, the preflop aggressor, the initiative, `actsLast`, nothing faced); a check-raise after the hero's bet (the initiative changing hands, `facing` as a check-raise after your bet); a limped pot out of position (no raiser, nobody with the initiative, the hero first to act); a three-bet pot (two raises, the re-raiser's initiative, a flop bet the hero did not start); a raise from a player who had not checked, which is a raise and not a check-raise; a second barrel (`betOn` preflop, flop, turn); the hero's part null once folded or over while the story goes on; heads-up the button acts last and the big blind does not; an all-in opponent live but not one to act after the hero; a hand with no log, and nothing in the line looking like a card. `askCoachMade` (2 more): top, second, middle, third and bottom pair, an overpair, an underpair with one and with two cards above it, the board's own pair unplaced, a set and trips. `askCoachHand`: the story in place of the raw log |
+| Dry, 2026-11-28, the spot harness | `pnpm coach-spots --dry`: all seven spots build on the engine with the intended seats, lines and hands, and each shows the input the suspicion rested on: second pair on the turn at "Equity 78%, nothing to call", beaten by 181 of 1,035 holdings; top pair weak kicker check-raised at 68% equity; king high on the river at 20%. The line is 461 characters where the raw log was 948 |
+| Unverified | **The model's answers to the spot harness, before and after**: the machine the change was made on holds no API key, so no answer was generated. The betting rules are sound general strategy and the inputs now say what they need to, but whether Sonnet 5.5 at low effort follows them on each spot is a claim only `pnpm coach-spots` at the two commits can make, for about 15 cents. The notes as the model applies them (Teach me ran to seven sentences once, one over its six), a refused API key, the rate limit as the player sees it, the bulb on a real phone (touch); follow-ups against the real model, the sheet on a real iPhone with the keyboard and dictation open (the visual-viewport sizing), and the sheet in Firefox and Safari |

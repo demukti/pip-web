@@ -5,7 +5,7 @@
 //
 // Read off the evaluator's own five, which puts the cards that make the hand first
 // and the kickers after (`bestFive`), so nothing here ranks a hand.
-import { type Card, type Rank, cardToString, rankName } from '@/lib/poker/cards'
+import { type Card, RANKS, type Rank, cardToString, rankName } from '@/lib/poker/cards'
 import type { EvaluatedHand } from '@/lib/poker/handEval'
 import { rankHoldem } from '@/lib/poker/rank7'
 
@@ -87,12 +87,13 @@ export function madeHandWords(
   made: EvaluatedHand,
 ): string {
   const label = madeHandLabel(made)
-  const sentence = `${label[0].toUpperCase()}${label.slice(1)}.`
   if (board.length === 5 && rankHoldem(hole, board) === rankHoldem([], board))
-    return `${sentence} The board plays: your cards add nothing to it, so every player still in has at least this.`
+    return `${capital(label)}. The board plays: your cards add nothing to it, so every player still in has at least this.`
   const mine = (card: Card) => hole.some((own) => own.rank === card.rank && own.suit === card.suit)
   const makes = MAKES[made.name] ?? 5
   const making = made.best.slice(0, makes)
+  const where = standing(made, making.filter(mine), board)
+  const sentence = `${capital(label)}${where ? `, ${where}` : ''}.`
   const kickers = made.best.slice(makes).filter(mine)
   const unused = hole.filter(
     (own) => !made.best.some((card) => card.rank === own.rank && card.suit === own.suit),
@@ -133,3 +134,37 @@ export function madeHandWords(
 }
 
 const capital = (words: string) => `${words[0].toUpperCase()}${words.slice(1)}`
+
+const rankOrder = (rank: Rank) => RANKS.indexOf(rank)
+
+/** Board ranks, highest first, each once. */
+const boardRanks = (board: readonly Card[]) =>
+  [...new Set(board.map((card) => card.rank))].sort((x, y) => rankOrder(y) - rankOrder(x))
+
+/**
+ * Where a pair or three of a kind stands on the board, in the words a player
+ * learns them by: top, second, middle or bottom pair for a hole card that paired
+ * the board; an overpair or an underpair for a pocket pair; a set or trips. Null
+ * for every other hand, and when the hand is the board's own.
+ */
+function standing(
+  made: EvaluatedHand,
+  own: readonly Card[],
+  board: readonly Card[],
+): string | null {
+  if (own.length === 0) return null
+  const ranks = boardRanks(board)
+  if (made.name === 'Three of a Kind') return own.length === 2 ? 'a set' : 'trips'
+  if (made.name !== 'Pair') return null
+  const pair = made.best[0].rank
+  if (own.length === 2) {
+    const above = ranks.filter((rank) => rankOrder(rank) > rankOrder(pair)).length
+    if (above === 0) return 'an overpair to the board'
+    return `an underpair: the board has ${above === 1 ? 'one card' : `${above} cards`} above it`
+  }
+  const at = ranks.indexOf(pair)
+  if (at === 0) return 'top pair'
+  if (at === ranks.length - 1) return 'bottom pair'
+  if (ranks.length === 3) return 'middle pair'
+  return at === 1 ? 'second pair' : 'third pair'
+}
