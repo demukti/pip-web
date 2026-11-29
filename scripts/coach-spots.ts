@@ -5,6 +5,7 @@
 //   ANTHROPIC_API_KEY=… pnpm coach-spots   # the coach's answer to every spot (billable)
 //   pnpm coach-spots --spot barrel         # one spot, by name
 //   pnpm coach-spots --style teach         # short | standard | teach
+//   pnpm coach-spots --dump out/           # the exact prompt per spot, as JSON files, no model call
 //
 // To compare two versions, run it at each commit: the spots are built from the
 // engine and the description code in the working tree, and the answer comes
@@ -21,7 +22,16 @@ import { describeHand, type TableContext } from '@/lib/askCoach/hand'
 import { cardFromString, mulberry32 } from '@/lib/poker/cards'
 import { applyAction, type HandState, startHand } from '@/lib/poker/engine'
 import { heroEquity } from '@/lib/poker/heroEquity'
-import { coachInput, streamCoach } from '../live-state/coach.mjs'
+import {
+  coachInput,
+  coachMessages,
+  coachPrefs,
+  coachSystem,
+  streamCoach,
+} from '../live-state/coach.mjs'
+import { leadFor } from '../live-state/solver.mjs'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 type Move = 'fold' | 'check' | 'call' | number
 
@@ -272,9 +282,11 @@ async function main() {
     const at = args.indexOf(`--${name}`)
     return at >= 0 ? (args[at + 1] ?? '') : null
   }
-  const dry = args.includes('--dry') || !process.env.ANTHROPIC_API_KEY
+  const dump = flag('dump')
+  const dry = args.includes('--dry') || (!dump && !process.env.ANTHROPIC_API_KEY)
   const only = flag('spot')
   const style = flag('style') ?? 'standard'
+  if (dump) mkdirSync(dump, { recursive: true })
   if (dry && !args.includes('--dry'))
     console.log('No ANTHROPIC_API_KEY: printing the spots only.\n')
   for (const spot of SPOTS) {
@@ -288,6 +300,20 @@ async function main() {
     const beaten = described.hero?.beatenBy
     if (beaten) console.log(`   Beaten by ${beaten.holdings} of ${beaten.of} holdings`)
     console.log(`   Expected: ${spot.expect}`)
+    if (dump) {
+      // What the Worker would send, word for word: the system blocks and the one user message.
+      const prefs = coachPrefs({ style, notes: '' })
+      const prompt = {
+        name: spot.name,
+        about: spot.about,
+        expect: spot.expect,
+        system: coachSystem(prefs).map((block: { text: string }) => block.text),
+        user: coachMessages(described, [], leadFor(described))[0].content,
+      }
+      writeFileSync(join(dump, `${spot.name}.json`), `${JSON.stringify(prompt, null, 2)}\n`)
+      console.log(`   Written to ${join(dump, `${spot.name}.json`)}\n`)
+      continue
+    }
     if (dry) {
       console.log(`   Input: ${coachInput(described).length} characters\n`)
       continue

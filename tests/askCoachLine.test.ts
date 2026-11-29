@@ -40,7 +40,7 @@ test('a single-raised pot, the hero the raiser in position, checked to on the fl
     lastAggressor: { playerId: 'hero', position: 'BTN', hero: true, street: 'preflop' },
     streetUnbet: true,
     liveOpponents: 1,
-    hero: { aggressor: true, betOn: ['preflop'], actsLast: true, facing: null },
+    hero: { aggressor: true, betOn: ['preflop'], actsLast: true, behind: 0, facing: null },
   })
 })
 
@@ -57,6 +57,7 @@ test('a check-raise after the hero’s own bet, and the initiative changing hand
     aggressor: false,
     betOn: ['preflop', 'flop'],
     actsLast: true,
+    behind: 0,
     facing: {
       type: 'check-raise',
       by: { playerId: 'ai2', position: 'BB', hero: false },
@@ -73,7 +74,7 @@ test('a limped pot out of position: no raiser, nobody with the initiative, the h
     lastAggressor: null,
     streetUnbet: true,
     liveOpponents: 2,
-    hero: { aggressor: false, betOn: [], actsLast: false, facing: null },
+    hero: { aggressor: false, betOn: [], actsLast: false, behind: 2, facing: null },
   })
 })
 
@@ -109,6 +110,7 @@ test('a raise over the hero’s bet from a player who had not checked is a raise
     aggressor: false,
     betOn: ['flop'],
     actsLast: false,
+    behind: 0,
     facing: {
       type: 'raise',
       by: { playerId: 'ai1', position: 'BTN', hero: false },
@@ -160,6 +162,35 @@ test('an opponent all in is still a live opponent but no longer one to act after
   t.is(hand.players[1].status, 'allin')
   t.is(facts.liveOpponents, 2)
   t.true(facts.hero?.actsLast)
+})
+
+test('who still acts after the hero: the players behind on an unbet street, nobody once the bettor is reached', (t) => {
+  // Six seats, the hero under the gun. Before the flop everybody is still to act, the big blind's option included.
+  const table = startHand({
+    seats: ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: id.toUpperCase(), stack: 1000 })),
+    buttonIndex: 2,
+    smallBlind: 5,
+    bigBlind: 10,
+    rng: mulberry32(7),
+  })
+  const hero = {
+    ...table,
+    players: table.players.map((p) => (p.id === 'a' ? { ...p, id: 'hero' } : p)),
+  }
+  t.is(line(hero).hero?.behind, 4)
+  // The hero raises, c and e call; e (the big blind) checks the flop to the hero, c still behind.
+  const flop = play(hero, 30, 'fold', 'call', 'fold', 'call', 'check')
+  t.is(flop.street, 'flop')
+  t.is(line(flop).hero?.behind, 1)
+  t.false(line(flop).hero?.actsLast)
+  // c bets, e calls, and the hero is to act with nobody left behind the bet.
+  const bet = play(flop, 'check', 50, 'call')
+  t.is(line(bet).hero?.behind, 0)
+  t.like(line(bet).hero?.facing, { type: 'bet', afterYourBet: false })
+  // e checks the turn, the hero is up and c has not acted: one still to act.
+  const turn = play(bet, 'call', 'check')
+  t.is(turn.street, 'turn')
+  t.is(line(turn).hero?.behind, 1)
 })
 
 test('a hand with no log tells no story, and nothing in the line looks like a card', (t) => {

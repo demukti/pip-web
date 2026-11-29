@@ -46,6 +46,11 @@ export interface LineFacts {
     betOn: Street[]
     /** Whether the hero acts after every opponent still in, on each street after the flop. */
     actsLast: boolean
+    /**
+     * Opponents still to act behind the hero on this street, should the hero
+     * check or call: 0 means the hero's check or call closes the action.
+     */
+    behind: number
     /** What the hero owes now, and who made it; null when nothing is owed. */
     facing: {
       type: 'bet' | 'raise' | 'check-raise'
@@ -116,6 +121,7 @@ export function lineFacts(
               ),
             ),
             actsLast: actsLast(hand, heroId),
+            behind: behind(hand, heroId, actions),
             facing: facing(hand, hero, actions, who),
           }
         : null,
@@ -136,6 +142,31 @@ function actsLast(hand: HandState, heroId: string): boolean {
     (player, index) =>
       player.id === heroId || player.status !== 'active' || order(index) < order(heroAt),
   )
+}
+
+/**
+ * How many opponents are still to act behind the hero on this street, should
+ * the hero check or call. Clockwise from the hero's seat, a player with chips still in
+ * play has a decision left until the round reaches one who has acted this
+ * street and matched the bet: the round closes there. Before the flop a blind
+ * that has not acted keeps its option and counts. Added 2026-11-29: with only
+ * actsLast to go on, the model called the hero "first to act among the players
+ * left" after the big blind had already checked.
+ */
+function behind(hand: HandState, heroId: string, actions: readonly ActionRecord[]): number {
+  const seats = hand.players.length
+  const heroAt = hand.players.findIndex((player) => player.id === heroId)
+  let count = 0
+  for (let step = 1; step < seats; step++) {
+    const player = hand.players[(heroAt + step) % seats]
+    if (player.status !== 'active') continue
+    const acted = actions.some(
+      (action) => action.street === hand.street && action.playerId === player.id,
+    )
+    if (acted && player.committedThisStreet >= hand.currentBet) break
+    count++
+  }
+  return count
 }
 
 /** What the hero owes on this street, by the last bet or raise of the street. */
