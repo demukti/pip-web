@@ -337,13 +337,16 @@ is tuned to how they fold):
   usually a check: pot control, let a weaker hand bluff, keep a call open. One bet for
   value against a caller is fine; a second barrel needs its own reason, and a good
   equity number alone is not one.
-- The preflop raiser's continuation bet against one or two callers on a board that fits
-  the raiser is the standard play even with a missed hand; multiway, on a board that
-  fits the callers, or against a read that says they rarely fold, check.
+- The preflop raiser's continuation bet against one caller on a board that fits the
+  raiser is the standard play even with a missed hand; the initiative alone is not a
+  reason on a board that fits the caller. With two or more callers, or against a read
+  that says they rarely fold, a missed hand checks.
 - A strong hand checks when nobody weaker can call, when the raiser behind will bet,
   or when a bet only folds out the hands it beats; said only when it is the best play.
-- A raise or check-raise after the hero's own bet is the strongest line: fold medium
-  hands, continue with strong hands and good draws.
+- A raise or check-raise after the hero's own bet usually means a strong hand, and the
+  equity number does not fully price it (it reads chips, not the line): fold medium
+  hands as the default, continue with strong hands and good draws, and move the
+  default with the reads and the size.
 - Out of position check more; in position a check closes the street.
 - An opponent's line suggests a likelihood, never a fact. One action, the reason that
   decides it; an alternative only when the decision is close.
@@ -352,7 +355,14 @@ is tuned to how they fold):
 pair on a dry board is beaten by about a twentieth of holdings; second pair by about a
 sixth; a missed draw by most), and `hero.equity` stays the number against what these
 opponents likely hold. The two together are what the model had before; what is new is
-being told which question each answers.
+being told which question each answers, and (after an independent review, 2026-11-29)
+that the share counts every holding and is to be read against what the opponent's
+actions suggest, which is not simply stronger the longer they stay in: a caller's range
+is often capped, a raiser's can be polarised, a checker's is weighted weak. The same
+review tightened two rules: a continuation bet is standard against one caller, not "one
+or two", and with more callers a missed hand usually checks; and a check-raise is a
+default to fold medium hands to, moved by the reads, the size and the price, not a
+verdict. The equity number reads chips in, not the line, so it does not fully price one.
 
 **The spot harness.** `pnpm coach-spots` (`scripts/coach-spots.ts`) builds seven fixed
 postflop spots with the real engine and description (a second barrel with second pair,
