@@ -197,9 +197,15 @@ also says who acts last after the flop (`position`): on the first live facing-a-
 hand the model called the cutoff out of position against a hijack raise, so it is now
 told and not left to work it out from seat names.
 
+**Pot odds are on the chips the call can win** (2026-11-29). When a bigger stack is all
+in, `hero.potOdds` leaves out the part of the bet the hero cannot match (`winnablePot` in
+`lib/coach.ts`, the same pot the read on the finished hand prices). Against the whole
+bet, a 94,000 call into a 147,000 shove read as 37% where it is 47%.
+
 **Calling an all-in** (added 2026-11-18). When the one raise in front of you is all in,
 `hero.facing` is a `shove`. If the smaller of the two stacks is fifteen big blinds or
-fewer, the game adds `callChart` (`callFacts` in `hand.ts`) from the shove chart it
+fewer, the game adds `callChart` (`callFacts` in `hand.ts`, over `shoveCall` in
+`lib/drills/shoveRange`, which the read on the finished hand scores the same call by) from the shove chart it
 already teaches: the equilibrium calling range for your seat against the equilibrium
 shoving range for the shover's. Its verdict is call, fold or close (the range mixes the
 hand, or the call's value is inside the chart's sampling margin), with what calling wins

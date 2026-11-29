@@ -55,6 +55,14 @@
  * That flatters the call slightly. Side-pot arithmetic is a fair amount of code
  * for a spot the noise floor swallows most of the time, so v1 does without it
  * and this comment is the honest record of that.
+ *
+ * **Calling a short all-in before the flop is the shove chart's question.**
+ * Where the chart covers the spot (`HeroDecision.facingShove`), the equity is
+ * the hand's against the shover's solved range, not against a range guessed
+ * off chips, and the chart's own verdict has to agree before anything is said
+ * (`unsettled`). The coach at the table advises off the same chart
+ * (lib/askCoach/hand), so the two cannot tell a player opposite things about
+ * one call, which they did while this priced it its own way.
  */
 
 import type { HandRecord } from '@/store/game'
@@ -62,8 +70,10 @@ import type { Card, Rng } from '@/lib/poker/cards'
 import { mulberry32 } from '@/lib/poker/cards'
 import { estimateEquity } from '@/lib/poker/equity'
 import { type HandState, potSize } from '@/lib/poker/engine'
+import { type ShoveCallSpot, classOf, shoveCall } from '@/lib/drills/shoveRange'
 import { opponentSelectivity } from '@/lib/poker/ai/policy'
-import { firstInSpot } from '@/lib/poker/ai/pushFold'
+import { facingShoveSpot, firstInSpot } from '@/lib/poker/ai/pushFold'
+import { showdownField } from '@/lib/poker/heroEquity'
 import { formatChips } from '@/lib/useMoney'
 
 /**
@@ -80,7 +90,11 @@ export interface HeroDecision {
   pot: number
   /** Chips it cost to call. 0 when checking was free. */
   toCall: number
-  /** Opponents still live in the hand. */
+  /**
+   * The opponents the hand is priced against (`showdownField`): everybody
+   * still live, less the players yet to act when the hero faces an all-in
+   * before the flop.
+   */
   opponents: number
   /** Those opponents' range tightness, in [0, 1]. See `opponentSelectivity`. */
   selectivity: number[]
@@ -102,6 +116,12 @@ export interface HeroDecision {
    * call-or-fold arithmetic here. Absent on older records.
    */
   firstIn?: { behind: number; effectiveBb: number; totalChips: number }
+  /**
+   * Set when the hero faces one all-in before the flop that the shove chart
+   * covers (`facingShoveSpot`): a call or a fold here is scored against the
+   * shover's solved range. Absent on older records, which keep the estimate.
+   */
+  facingShove?: ShoveCallSpot
 }
 
 /**
@@ -120,28 +140,37 @@ export function heroDecision(
 ): HeroDecision | undefined {
   const hero = state.players.find((p) => p.id === heroId)
   if (!hero || hero.hole.length < 2) return undefined
-  const opponents = state.players.filter(
-    (p) => p.id !== heroId && p.status !== 'folded' && p.status !== 'out',
-  )
+  const opponents = showdownField(state, heroId)
   if (opponents.length === 0) return undefined
-  // Chips bet this street past what the hero's call reaches go to a side pot
-  // the hero cannot win (`toCall` is already capped at their stack, as the
-  // engine charges it). Same subtraction as `gradeMove` in lib/review.
-  const reach = hero.committedThisStreet + toCall
-  const uncalled = state.players.reduce(
-    (sum, p) => sum + (p.id === heroId ? 0 : Math.max(0, p.committedThisStreet - reach)),
-    0,
-  )
   const firstIn = firstInSpot(state, heroId)
+  const facingShove = facingShoveSpot(state, heroId)
   return {
-    pot: potSize(state) - uncalled,
+    pot: winnablePot(state, heroId, toCall),
     toCall,
     opponents: opponents.length,
     selectivity: opponents.map((p) => opponentSelectivity(state, p)),
     board: state.community.slice(),
     committed: hero.committedThisStreet,
     ...(firstIn ? { firstIn } : {}),
+    ...(facingShove ? { facingShove } : {}),
   }
+}
+
+/**
+ * The chips a call of `toCall` can win. Chips bet this street past what the
+ * hero's call reaches go to a side pot the hero cannot win (`toCall` is already
+ * capped at their stack, as the engine charges it), so they are left out. Same
+ * subtraction as `gradeMove` in lib/review, and the pot the coach at the table
+ * quotes pot odds on (lib/askCoach/hand).
+ */
+export function winnablePot(state: HandState, heroId: string, toCall: number): number {
+  const hero = state.players.find((p) => p.id === heroId)
+  const reach = (hero?.committedThisStreet ?? 0) + toCall
+  const uncalled = state.players.reduce(
+    (sum, p) => sum + (p.id === heroId ? 0 : Math.max(0, p.committedThisStreet - reach)),
+    0,
+  )
+  return potSize(state) - uncalled
 }
 
 export interface HandRead {
@@ -237,6 +266,26 @@ export interface Scored {
    * calling. Undefined everywhere else.
    */
   needsFold?: number
+  /**
+   * A call or a fold facing an all-in the shove chart covers: the chart's own
+   * answer for the hero's seat, and `equity` is then against the shover's
+   * solved range. See `unsettled`.
+   */
+  chart?: 'call' | 'fold' | 'close'
+}
+
+/**
+ * True when the shove chart was asked and does not back the arithmetic: it
+ * calls the hand close, or its answer is the other side of the price. The
+ * chart's calling range allows for players still to act and the price does
+ * not, so where they part nothing is said (the read is silent, the review
+ * marks the spot `close`) rather than one of them being picked.
+ */
+export function unsettled(s: Scored): boolean {
+  if (!s.chart) return false
+  if (s.chart === 'close') return true
+  const callWasRight = s.folded ? s.margin < 0 : s.margin > 0
+  return (s.chart === 'call') !== callWasRight
 }
 
 /**
@@ -302,7 +351,7 @@ export function readHand(record: HandRecord, rng?: Rng): HandRead | null {
 export function readFrom(scored: readonly Scored[], record: HandRecord): HandRead | null {
   const best = biggest(scored)
   if (!best) return null
-  if (Math.abs(best.equity - best.required) < EDGE_FLOOR) return null
+  if (Math.abs(best.equity - best.required) < EDGE_FLOOR || unsettled(best)) return null
   if (Math.abs(best.margin) < record.bigBlind * COST_FLOOR_IN_BB) return null
   if (best.needsFold !== undefined) {
     return { text: phrase(best), verdict: 'priced', needsFold: best.needsFold }
@@ -383,6 +432,17 @@ export function scoreDecisions(
 
   const random = opts.rng ?? mulberry32(seedFor(record))
   return priced.map(({ action, decision, eventIndex, put }) => {
+    // A short all-in the chart covers: the shover's solved range, no estimate.
+    const charted =
+      decision.facingShove && (action === 'call' || action === 'fold')
+        ? shoveCall(classOf(hole), decision.facingShove)
+        : null
+    if (charted && (action === 'call' || action === 'fold')) {
+      return {
+        ...scorePriced(action, decision, eventIndex, charted.equity),
+        chart: charted.verdict,
+      }
+    }
     const { equity } = estimateEquity({
       hole,
       community: decision.board,

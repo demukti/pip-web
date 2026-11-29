@@ -3,23 +3,20 @@
 // contains the undealt deck and every opponent's private cards.
 import { holeKey } from '@/config/handNames'
 import { beatenBy, outs } from '@/lib/askCoach/board'
+import { winnablePot } from '@/lib/coach'
 import { lineFacts } from '@/lib/askCoach/line'
 import { madeHandLabel, madeHandWords } from '@/lib/askCoach/made'
 import type { SeatId } from '@/config/positions'
 import {
-  BLINDS,
   MAX_STACK,
   MIN_STACK,
-  SHOVE_SEATS,
   type ShoveSeat,
-  behind,
   classOf,
-  equityVs,
   nashFor,
-  posted,
+  shoveCall,
   shoveEv,
 } from '@/lib/drills/shoveRange'
-import { firstInSpot } from '@/lib/poker/ai/pushFold'
+import { facingShoveSpot, firstInSpot } from '@/lib/poker/ai/pushFold'
 import { cardToString } from '@/lib/poker/cards'
 import {
   isHandComplete,
@@ -179,47 +176,22 @@ const CHART_POSITION: Record<string, string> = {
 
 /**
  * Calling a first-in shove of fifteen big blinds or fewer, from the shove chart
- * (lib/drills/shoveRange): the equilibrium calling range for the hero's seat
- * against the equilibrium shoving range for the shover's, at the smaller of
- * the two stacks. `verdict` is the range's answer, and `close` when it mixes
- * the hand or the call's value is inside the chart's own sampling margin.
- * The margin itself is not sent: the model read it as the size of the edge.
- * `callValueBb` is what calling wins over folding against that shoving range
- * with nobody else coming in, in big blinds: a seat with players still behind
- * it calls tighter than that number alone says, which the verdict already
- * allows for. Null for a deeper shove, which no chart here answers.
+ * (`shoveCall` in lib/drills/shoveRange, the same answer the read on the
+ * finished hand scores the call by). `verdict` is the range's answer, and
+ * `close` when it mixes the hand or the call's value is inside the chart's own
+ * sampling margin. The margin itself is not sent: the model read it as the
+ * size of the edge. `callValueBb` is what calling wins over folding against
+ * that shoving range with nobody else coming in, in big blinds. Null for a
+ * deeper shove, which no chart here answers.
  */
-function callFacts(
-  hero: HandState['players'][number],
-  seat: string,
-  opener: string,
-  effectiveBb: number,
-) {
-  const shover = SHOVE_SEATS.find((each) => each === opener)
-  if (!shover || effectiveBb > MAX_STACK + 0.5) return null
-  const at = behind(shover).indexOf(seat as SeatId)
-  if (at < 0) return null
-  const stack = Math.min(MAX_STACK, Math.max(MIN_STACK, Math.round(effectiveBb)))
-  const nash = nashFor({ seat: shover as ShoveSeat, stack })
-  const klass = classOf(hero.hole)
-  const calls = nash.call[at]?.[klass]
-  if (calls === undefined) return null
-  // The pot if the hero calls and nobody else does, and what the call adds to it.
-  const pot = 2 * stack + (BLINDS - posted(shover) - posted(seat as SeatId))
-  const risk = stack - posted(seat as SeatId)
-  const against = equityVs(klass, nash.shove)
-  const value = against.weight === 0 ? -risk : against.equity * pot - risk
-  const margin = against.band * pot
-  const mixed = calls > 0.01 && calls < 0.99
+function callFacts(hand: HandState, hero: HandState['players'][number]) {
+  const spot = facingShoveSpot(hand, hero.id)
+  const answer = spot && shoveCall(classOf(hero.hole), spot)
+  if (!answer) return null
   return {
-    stackBb: stack,
-    verdict:
-      mixed || Math.abs(value) <= margin
-        ? ('close' as const)
-        : calls >= 0.99
-          ? ('call' as const)
-          : ('fold' as const),
-    callValueBb: hundredths(value),
+    stackBb: answer.stack,
+    verdict: answer.verdict,
+    callValueBb: hundredths(answer.value),
   }
 }
 
@@ -269,7 +241,7 @@ function facingFacts(
           kind: 'shove' as const,
           raiseToBb: tenths(only.to / bigBlind),
           ...spot,
-          callChart: callFacts(hero, seat, opener, Math.min(total(hero), total(them)) / bigBlind),
+          callChart: callFacts(hand, hero),
         }
       : null
   if (raised) return { kind: 'raise' as const, raiseToBb: tenths(only.to / bigBlind), ...spot }
@@ -329,7 +301,12 @@ export function describeHand(hand: HandState | null, context: HandContext) {
   const toCall = hero && legal && actor === hero.id ? legal.callAmount : null
   const firstIn = hero && actor === hero.id ? firstInFacts(hand, hero) : null
   const facing = hero && actor === hero.id ? facingFacts(hand, hero, seatPositions) : null
-  const potOdds = toCall !== null && toCall > 0 ? toCall / (pot + toCall) : null
+  // Against the chips the call can win: a bigger stack's all-in is not all the
+  // hero's to win, and pricing the call against it made the call look cheap.
+  const potOdds =
+    hero && toCall !== null && toCall > 0
+      ? toCall / (winnablePot(hand, hero.id, toCall) + toCall)
+      : null
   const blindPosts = hand.players.flatMap((player) => {
     const position = seatPositions.get(player.id)
     const amount =

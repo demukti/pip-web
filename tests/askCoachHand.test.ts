@@ -703,3 +703,15 @@ test('brief: a finished run says so; a run in progress says nothing', (t) => {
   for (const status of ['busted', 'won', 'scored', 'watching'] as const)
     t.false(/\$|dollar|usd|€|£/i.test(brief({ status, place: 2 })))
 })
+
+test('hero.potOdds: a bigger all-in is priced against what the call can win', (t) => {
+  // The button shoves 400 and the small blind folds. The hero, in the big blind
+  // with 90, can only match 90 of it: 80 more to win the shove's 90, the hero's
+  // own 10 and the small blind's 5. Not 80 against all 400.
+  let hand = threeHanded(0, [90, 400, 1000])
+  hand = applyAction(hand, { type: 'raise', amount: 400 })
+  hand = applyAction(hand, { type: 'fold' })
+  const hero = describeHand(hand, context)!.hero!
+  t.is(hero.toCall, 80)
+  t.is(hero.potOdds, 80 / (90 + 10 + 5 + 80))
+})
