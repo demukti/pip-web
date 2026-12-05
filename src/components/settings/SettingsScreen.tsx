@@ -8,6 +8,7 @@ import { AskCoachSection } from '@/components/settings/AskCoachSection'
 import { NotificationsGroup } from '@/components/settings/SlowGamesSection'
 import { AccountGroup } from '@/components/settings/SyncSection'
 import { DeleteAccount } from '@/components/settings/AccountRows'
+import { HandHistoryGroup } from '@/components/settings/HandHistorySection'
 import {
   AboutLine,
   DisplayGroup,
@@ -52,6 +53,7 @@ export function SettingsScreen() {
           <NotificationsGroup />
           <TableGroup />
           <AskCoachSection />
+          <HandHistoryGroup />
         </div>
 
         <div className="mx-auto mt-4 flex max-w-sm flex-col gap-6">

@@ -214,6 +214,18 @@ export interface HandRecord {
    * format predates it and does not carry it (see lib/handLink).
    */
   heroDelta?: number
+  /**
+   * Chips each player was paid at the end, by id, including a bet nobody
+   * matched coming back. Recorded off the result rather than worked out from
+   * the cards, so a hand history written from this record (lib/handHistory)
+   * says who won what without evaluating anything a second time.
+   *
+   * Optional: a hand recorded before the export shipped has none, and nor does
+   * one decoded from a `/hand` link.
+   */
+  payouts?: Record<string, number>
+  /** When the hand finished (ms). Optional for the same reason. */
+  at?: number
 }
 
 const HUMAN_ID = 'hero'
@@ -1775,6 +1787,8 @@ function buildHandRecord(
     heroDelta:
       (hand.players.find((p) => p.id === HUMAN_ID)?.stack ?? ctx.heroStackBefore) -
       ctx.heroStackBefore,
+    ...(hand.result ? { payouts: { ...hand.result.payouts } } : {}),
+    at: Date.now(),
   }
 }
 

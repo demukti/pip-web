@@ -22,6 +22,7 @@
 
 import type { HandRecord } from '@/store/game'
 import type { Scored } from '@/lib/coach'
+import { archiveHand } from '@/lib/handArchive'
 import { type GradedDecision, gradeDecision, isMistake } from './grade'
 
 const REVIEW_KEY = 'pip.review'
@@ -139,6 +140,10 @@ export function appendReviewHand(record: HandRecord, scored: readonly Scored[]):
     decisions: scored.map((s) => gradeDecision(s, record.bigBlind)),
   }
   session.hands.push(hand)
+  // The long-term copy (lib/handArchive): the session below is one sit-down and
+  // capped, the archive is every hand and is what a full hand history is
+  // written from. Its place in the sit-down is taken before the cap moves it.
+  archiveHand(session, session.dropped + session.hands.length, record)
   while (session.hands.length > MAX_REVIEW_HANDS) {
     session.hands.shift()
     session.dropped++
