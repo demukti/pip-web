@@ -218,8 +218,11 @@ against a guessed range and this is against the shover's real one.
 
 **Who decides, and the instant advice line.** Where the play is clearly the standard one,
 the chart decides: the service sends the advice line itself ("Raise to 25.", `leadFor`)
-before the model has been asked, and tells the model it is already `shown`, so the model
-writes only the reason. Where the hand is close, the model decides and writes the line
+before the model has been asked, and gives it to the model as `shown`: line 1 of the
+model's own answer, to be carried on from as if it had written it. (Until 2026-12-05 the
+rule said the line was "already on the player's screen" and to "agree with it", and the
+answers said so: they referred to what was shown and read as a reply to somebody else's
+opinion. The rules now also forbid naming the message's fields or a "default".) Where the hand is close, the model decides and writes the line
 as usual. The same goes for the shove chart's shove and fold, and for its call and fold
 against somebody else's all-in. On a follow-up the
 service never writes a line. The entry also carries the **pattern** ("the weakest
