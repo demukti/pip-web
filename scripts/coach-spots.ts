@@ -67,7 +67,14 @@ const SPOTS: Spot[] = [
     about: 'Second pair on the turn after a flop bet was called: a medium hand, equity still fine.',
     seats: six().map((seat) =>
       seat.id === 'e'
-        ? { ...seat, style: 'Balanced', reads: ['Picks their spots', 'Calls more than raises'] }
+        ? {
+            ...seat,
+            style: 'Balanced',
+            reads: [
+              'Picks their spots: plays 27% of 64 hands',
+              'Mostly checks and calls: bets or raises 14% of 37 moves after the flop',
+            ],
+          }
         : seat,
     ),
     button: 3,
@@ -119,7 +126,10 @@ const SPOTS: Spot[] = [
         ? {
             ...seat,
             style: 'Tight & cautious',
-            reads: ['Waits for real hands', 'Calls more than raises'],
+            reads: [
+              'Waits for real hands: plays 12% of 140 hands',
+              'Mostly checks and calls: bets or raises 15% of 41 moves after the flop',
+            ],
           }
         : seat,
     ),
@@ -138,7 +148,11 @@ const SPOTS: Spot[] = [
         ? {
             ...seat,
             style: 'Loose & passive',
-            reads: ['Plays most hands', 'Calls more than raises', 'Hard to push off a hand'],
+            reads: [
+              'Plays a lot of hands: plays 52% of 90 hands',
+              'Mostly checks and calls: bets or raises 12% of 110 moves after the flop',
+              'Hard to push off a hand: folds to 22% of 45 bets after the flop',
+            ],
           }
         : seat,
     ),
@@ -170,7 +184,10 @@ const SPOTS: Spot[] = [
         ? {
             ...seat,
             style: 'Tight & cautious',
-            reads: ['Waits for real hands', 'Folds under pressure'],
+            reads: [
+              'Waits for real hands: plays 13% of 120 hands',
+              'Folds under pressure: folds to 68% of 28 bets after the flop',
+            ],
           }
         : seat,
     ),

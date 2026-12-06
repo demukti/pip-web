@@ -24,7 +24,7 @@ const { useProfile } = await import('@/store/profile')
 const { venueById } = await import('@/config/venues')
 const { legalActions, isHandComplete } = await import('@/lib/poker/engine')
 const { deriveReads, emptySeatStats } = await import('@/lib/reads')
-const { currentHand, startAskCoach, tableContext } = await import('@/lib/askCoach/table')
+const { currentHand, readLine, startAskCoach, tableContext } = await import('@/lib/askCoach/table')
 
 const HERO = { name: 'Hero', avatar: { seed: 'hero', backgroundColor: 'b6e3f4' }, member: true }
 /** A five-seat tournament with cast characters. */
@@ -135,13 +135,10 @@ test.serial('tableContext: style and reads exactly as each seat’s dialog shows
     const record = seat.characterId
       ? useProfile.getState().castRecords[seat.characterId]
       : undefined
-    const expected = deriveReads(record?.stats ?? plenty)!.map((read) => read.label)
+    const expected = deriveReads(record?.stats ?? plenty)!.map(readLine)
     t.deepEqual(shown.reads, expected, seat.id)
   }
-  t.deepEqual(
-    context.players[cast!.id].reads,
-    deriveReads(career)!.map((read) => read.label),
-  )
+  t.deepEqual(context.players[cast!.id].reads, deriveReads(career)!.map(readLine))
   t.not(
     JSON.stringify(deriveReads(career)!.map((r) => r.label)),
     JSON.stringify(deriveReads(plenty)!.map((r) => r.label)),

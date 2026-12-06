@@ -8,7 +8,7 @@
 // seat's AI profile, form or anything else the table does not show.
 import { cardToString } from '@/lib/poker/cards'
 import type { HandState } from '@/lib/poker/engine'
-import { deriveReads } from '@/lib/reads'
+import { deriveReads, type Read } from '@/lib/reads'
 import { useGame } from '@/store/game'
 import { useProfile } from '@/store/profile'
 import { describeHand, heroTurnEquity, type TableContext } from './hand'
@@ -75,6 +75,9 @@ function track(game: Game) {
     lastEquity = { mark: markOf(hand, game.handIndex), equity, street: hand.street }
 }
 
+/** A read as the coach is told it: the dialog's label and the count under it. */
+export const readLine = (read: Read) => `${read.label}: ${read.detail.toLowerCase()}`
+
 export function tableContext(game: Game = useGame.getState()): TableContext | null {
   const { venue, seats, seatStats, status, place, blindLevel } = game
   if (!venue) return null
@@ -92,13 +95,11 @@ export function tableContext(game: Game = useGame.getState()): TableContext | nu
     players: Object.fromEntries(
       seats.map((seat) => {
         // PlayerDialog: a cast character's career record, else this table's
-        // stats; no reads for the player's own seat.
+        // stats; no reads for the player's own seat. Each read goes with the
+        // count behind it, so the coach can tell four hands from four hundred.
         const career = seat.characterId ? castRecords[seat.characterId]?.stats : undefined
         const reads = seat.isHuman ? null : deriveReads(career ?? seatStats[seat.id])
-        return [
-          seat.id,
-          { style: seat.style ?? null, reads: reads?.map((read) => read.label) ?? [] },
-        ]
+        return [seat.id, { style: seat.style ?? null, reads: reads?.map(readLine) ?? [] }]
       }),
     ),
   }

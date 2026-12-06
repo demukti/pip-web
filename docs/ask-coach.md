@@ -30,7 +30,10 @@ hand with the question and answers in one model pass: first words in about a sec
 1. The player presses the lightbulb (`src/components/table/AskCoach.tsx`). The game
    describes the hand at that moment (`src/lib/askCoach/table.ts` → `hand.ts`): only
    what the player can see, plus the table around it (venue, level, each seat's
-   style line and "Your reads", derived as `PlayerDialog` derives them).
+   style line and "Your reads", derived as `PlayerDialog` derives them, each read
+   with the count behind it: "Waits for real hands: plays 14% of 212 hands". The
+   coach is told a read speaks only for its own street, so a tight player's bet is
+   not strong for being theirs; see docs/game-flow.md → "Reads").
 2. `AskCoachSession` (`session.ts`) sends `POST /coach` with this browser's token and
    `{ hand, settings }` (`connection.ts`), and for a follow-up `thread` too (see
    [Follow-ups](#follow-ups)).
