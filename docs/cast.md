@@ -31,6 +31,10 @@ Each `Character` in `src/config/cast.ts`:
   Kitchen Table; Sable is the Vault's boss; Bev, Dez and Winnie keep the member
   rooms; Maud keeps the Regulars' Table, which a 21-day streak opens (docs/daily-reward.md).
   Pinned characters never wander.
+- **`home`** — a local: of the venues in their bands, the only ones they play. A
+  room's roster is its locals plus everybody in the band who travels, so a local
+  shares the table (unlike `only`) and is a regular like any other, challengeable
+  and with a career record. See "The high tables" below.
 - **`delta`**: nudges (±0.2 max) over the venue's `AiProfile`
   (tightness / aggression / bluff). **The venue owns difficulty** — `skill` and
   `iterations` are never touched, so the ladder curve is exactly as tuned.
@@ -110,6 +114,45 @@ down, Dmitri traps, Vivienne bets the pots she closes. It is personality, not
 skill, so it holds at every table they sit at, and it is the thing a regular
 would learn about them and use. Give a character a habit only when the bio says
 it.
+
+Those four are **tells**: learn one and it pays. Five more are **styles**, the way
+strong players differ while all of them win. A style moves where the chips go in,
+not how well the hand was read:
+
+| Style | What it does |
+|-------|--------------|
+| `shifter` | Plays against its own image. The table's memory of its betting is the read everybody has of it: seen betting a lot, it stops bluffing and bets thinner for value; seen honest, it bluffs and presses its draws. The gears change with what it has just shown. |
+| `threeBettor` | Re-raises an open with far more of the hands it would have called. |
+| `smallBall` | Opens and bets small, and a little more often. |
+| `overbettor` | Bets big on the turn and river, with a slightly stronger value range. |
+| `checkRaiser` | Raises the bets it checked to, on the flop and turn. |
+
+Every style is a multiplier that is exactly 1 without it and draws nothing from the
+`rng`, so a seat without one decides what it always did (`tests/line.test.ts` holds
+that, and each style against the same profile without it). A style is held to
+breaking even against its room: measure with `pnpm persona-stats <venue> --table-ai`,
+which seats the AI that venue really plays (the plain run reads the older one, and
+the top of the ladder does not play it).
+
+## The high tables
+
+Six regulars for five chairs meant every room from the Penthouse to the Main Event
+sat the same faces, and on the AI those rooms play, three of the six could not be
+told from the room's own profile. Since 2026-12-06 there are fifteen, in two kinds:
+
+- **The ones who travel** play all four rooms: the six who always did, and Tobias,
+  Rashid and Amara. Each has a style or a habit of their own, so the Main Event,
+  which seats only them, is nine players who all win and none of whom plays alike
+  (one near-pair in sixty thousand hands; every win rate within about fifteen big
+  blinds a hundred of the room).
+- **The locals** play one or two rooms: Odile at the Penthouse, Anneliese and
+  Isolde at the Penthouse and Monte Carlo, Yevgenia at Monte Carlo, Cormac and
+  Henrik in Vegas. A room's soft spot is a local, never somebody who travels.
+
+Difficulty did not move: over 400 tournaments a room the same proxy player won 220
+of 1,600 before and 209 after (`pnpm sim penthouse montecarlo vegas mainevent --cast`).
+Ingrid, Kenji, Celeste and Big Sal gained a style their bios did not name; that is
+the one place this bends "only when the bio says it".
 
 ## The challenge line
 

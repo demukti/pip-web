@@ -60,6 +60,13 @@ export interface Character {
   bands: readonly CastBand[]
   /** Pin a character to specific venues (the Kitchen host, the Vault boss). */
   only?: readonly string[]
+  /**
+   * A local: of the venues in their bands, the only ones they play. Unlike
+   * `only` they share the room with everybody who travels (a room's roster is
+   * its locals plus the band's travellers), and they are a regular like any
+   * other: challengeable, with a career record.
+   */
+  home?: readonly string[]
   /** Personality nudges over the venue's AiProfile. Never touches skill. */
   delta?: Partial<Pick<AiProfile, 'tightness' | 'aggression' | 'bluff'>>
   /**
@@ -445,6 +452,7 @@ export const CAST: readonly Character[] = [
     bio: 'Won it all in Monte Carlo. Twice. Gave it back once.',
     avatar: av('ingrid', 'ffdfbf'),
     bands: ['high'],
+    habit: 'smallBall',
     lines: {
       seat: [
         'Ingrid air-kisses the dealer’s general direction.',
@@ -486,6 +494,7 @@ export const CAST: readonly Character[] = [
     avatar: av('kenji', 'f4e7b6'),
     bands: ['high'],
     delta: { aggression: 0.12 },
+    habit: 'threeBettor',
     lines: {
       seat: [
         'Kenji stacks his chips into perfect towers.',
@@ -507,6 +516,7 @@ export const CAST: readonly Character[] = [
     avatar: av('celeste', 'c0aede'),
     bands: ['high'],
     delta: { bluff: 0.06, aggression: 0.05 },
+    habit: 'shifter',
     lines: {
       seat: [
         'Celeste doesn’t look up from behind her sunglasses.',
@@ -530,6 +540,7 @@ export const CAST: readonly Character[] = [
     avatar: av('sal', 'ffdfbf'),
     bands: ['high'],
     delta: { tightness: -0.18, aggression: 0.1 },
+    habit: 'overbettor',
     lines: {
       seat: [
         'Big Sal’s laugh arrives before he does.',
@@ -542,6 +553,220 @@ export const CAST: readonly Character[] = [
       ],
       challenge: 'Big Sal has a feeling about this one. He usually does.',
       read: ['Sal felt that one coming.'],
+    },
+  },
+
+  // More at the high tables (2026-12-06). Six regulars for five chairs
+  // meant every room from the Penthouse to the Main Event sat the same faces,
+  // and after the flop they played within a few points of each other
+  // (`pnpm persona-stats`). These six are wide of the room on purpose, each in
+  // a different direction, and their deltas cancel so the rung keeps its
+  // difficulty (docs/cast.md → "The shape").
+  {
+    id: 'odile',
+    name: 'Odile',
+    bio: 'Has never believed a bet in her life. Pays to check.',
+    avatar: av('odile', 'ffd5dc'),
+    bands: ['high'],
+    home: ['penthouse'],
+    delta: { tightness: -0.2, aggression: -0.15 },
+    habit: 'caller',
+    lines: {
+      seat: [
+        'Odile sits down already unconvinced.',
+        'Odile counts out calling chips before the cards are dealt.',
+      ],
+      win: [
+        '“I thought so,” says Odile. She always thinks so.',
+        'Odile was right to look. This time.',
+      ],
+      bust: ['Odile pays to see it one last time.', '“You had it,” says Odile, satisfied to know.'],
+      challenge: 'Odile would like to see what you have. She usually pays to.',
+      read: ['Odile never believed you. Tonight she had company.'],
+    },
+  },
+  {
+    id: 'tobias',
+    name: 'Tobias',
+    bio: 'Checks the best hand and waits. Has all night.',
+    avatar: av('tobias', 'b6e3f4'),
+    bands: ['high'],
+    delta: { tightness: 0.12, aggression: -0.1 },
+    habit: 'trapper',
+    lines: {
+      seat: [
+        'Tobias sets down a thermos. He is expecting a long one.',
+        'Tobias checks his watch, then checks in general.',
+      ],
+      win: [
+        'Tobias taps the table twice and takes everything.',
+        '“No hurry,” says Tobias, raking it in.',
+      ],
+      bust: [
+        'Tobias screws the lid back on the thermos.',
+        'Tobias waited for a better spot. It went to somebody else.',
+      ],
+      challenge: 'Tobias has been waiting for you. He does not mind waiting.',
+    },
+  },
+  {
+    id: 'anneliese',
+    name: 'Anneliese',
+    bio: 'Bets the flop, the turn and the river. Has it for one of them.',
+    avatar: av('anneliese', 'c0aede'),
+    bands: ['high'],
+    home: ['penthouse', 'montecarlo'],
+    delta: { aggression: 0.1, bluff: 0.14 },
+    habit: 'barreler',
+    lines: {
+      seat: [
+        'Anneliese stacks her chips nearest the middle. Saves time.',
+        'Anneliese is betting before she is sitting.',
+      ],
+      win: [
+        'Anneliese bet again. Nobody checked whether she had to.',
+        '“Three streets,” says Anneliese. “Standard.”',
+      ],
+      bust: ['Anneliese ran out of streets.', 'Anneliese bets her last chip like the first.'],
+      challenge: 'Anneliese has a bet ready. She would like somebody to make it at.',
+      read: ['“Every street,” says Anneliese. “I see we have met.”'],
+    },
+  },
+  {
+    id: 'rashid',
+    name: 'Rashid',
+    bio: 'Folds for an hour, plays the button like he owns it.',
+    avatar: av('rashid', 'f4e7b6'),
+    bands: ['high'],
+    habit: 'positional',
+    lines: {
+      seat: [
+        'Rashid asks which seat has the button next.',
+        'Rashid sits back. It is not his turn to care yet.',
+      ],
+      win: ['Rashid acted last and it showed.', 'Rashid collects from the best seat in the house.'],
+      bust: [
+        'Rashid goes out from the blinds, as he feared.',
+        '“Out of position,” says Rashid, of the whole evening.',
+      ],
+      challenge: 'Rashid has a seat for you. He picked which one.',
+    },
+  },
+  {
+    id: 'yevgenia',
+    name: 'Yevgenia',
+    bio: 'Plays four hands a night. Remembers all of yours.',
+    avatar: av('yevgenia', 'd1f4d0'),
+    bands: ['high'],
+    home: ['montecarlo'],
+    delta: { tightness: 0.2, aggression: -0.2 },
+    lines: {
+      seat: [
+        'Yevgenia folds her arms. It is a preview.',
+        'Yevgenia brings a book. She will finish it.',
+      ],
+      win: [
+        'Yevgenia plays a hand. The table takes note of the date.',
+        'Yevgenia turns a page and takes the pot.',
+      ],
+      bust: [
+        'Yevgenia marks her page and leaves.',
+        'Yevgenia played one hand too many. That makes five.',
+      ],
+      challenge: 'Yevgenia has put the book down. This is not nothing.',
+    },
+  },
+  {
+    id: 'cormac',
+    name: 'Cormac',
+    bio: 'Any two cards, any story. Tells it well.',
+    avatar: av('cormac', 'ffdfbf'),
+    bands: ['high'],
+    home: ['vegas'],
+    delta: { tightness: -0.15, aggression: 0.05, bluff: 0.12 },
+    lines: {
+      seat: [
+        'Cormac is mid-story when he sits. He was mid-story outside.',
+        'Cormac posts a blind nobody asked him for yet.',
+      ],
+      win: [
+        'Cormac shows the bluff. He always shows the bluff.',
+        '“And that,” says Cormac, “is the short version.”',
+      ],
+      bust: [
+        'Cormac’s story did not check out.',
+        'Cormac leaves with a better anecdote than he arrived with.',
+      ],
+      challenge: 'Cormac has a story about a hand you have not played yet.',
+      read: ['“You bet like I talk,” says Cormac. “Constantly.”'],
+    },
+  },
+  {
+    id: 'amara',
+    name: 'Amara',
+    bio: 'Checks to you politely. Raises you politely.',
+    avatar: av('amara', 'ffd5dc'),
+    bands: ['high'],
+    delta: { aggression: 0.05 },
+    habit: 'checkRaiser',
+    lines: {
+      seat: [
+        'Amara thanks the dealer in advance.',
+        'Amara checks her phone, then the table, then you.',
+      ],
+      win: ['Amara apologises and takes the pot.', '“After you,” said Amara. Then she raised.'],
+      bust: [
+        'Amara checked once too often.',
+        'Amara wishes everyone a pleasant evening and means it.',
+      ],
+      challenge: 'Amara would hate to impose. She has booked the table anyway.',
+    },
+  },
+  {
+    id: 'henrik',
+    name: 'Henrik',
+    bio: 'Vegas since the old Strip. Bets like the rent is due.',
+    avatar: av('henrik', 'f4e7b6'),
+    bands: ['high'],
+    home: ['vegas'],
+    delta: { tightness: 0.05, bluff: 0.05 },
+    habit: 'overbettor',
+    lines: {
+      seat: [
+        'Henrik knows the dealer’s mother.',
+        'Henrik has had this seat since it was a different casino.',
+      ],
+      win: [
+        'Henrik bets the pot. It turns out he could afford to.',
+        '“House money,” says Henrik. It is not.',
+      ],
+      bust: [
+        'Henrik bet big once too often. He will be back by breakfast.',
+        'Henrik leaves by the door only locals use.',
+      ],
+      challenge: 'Henrik is at his usual table. He always is.',
+    },
+  },
+  {
+    id: 'isolde',
+    name: 'Isolde',
+    bio: 'Summers in Monaco. Re-raises on principle.',
+    avatar: av('isolde', 'c0aede'),
+    bands: ['high'],
+    home: ['montecarlo', 'penthouse'],
+    delta: { tightness: -0.05, aggression: 0.05 },
+    habit: 'threeBettor',
+    lines: {
+      seat: [
+        'Isolde arrives from a yacht nobody saw dock.',
+        'Isolde raises an eyebrow. It is practice.',
+      ],
+      win: [
+        'Isolde raised. Then she raised again.',
+        '“One more time,” says Isolde, and the pot agrees.',
+      ],
+      bust: ['Isolde re-raised the wrong evening.', 'Isolde is expected elsewhere. She always is.'],
+      challenge: 'Isolde has an hour before dinner. She will raise it.',
     },
   },
 
@@ -739,7 +964,9 @@ export function rosterFor(venue: Venue): Character[] {
   const pinned = CAST.filter((ch) => ch.only?.includes(venue.id))
   if (pinned.length > 0) return pinned
   const band = bandFor(venue)
-  return CAST.filter((ch) => !ch.only && ch.bands.includes(band))
+  return CAST.filter(
+    (ch) => !ch.only && ch.bands.includes(band) && (!ch.home || ch.home.includes(venue.id)),
+  )
 }
 
 /** Hardest first, so a character's band is read off the top of their list. */
