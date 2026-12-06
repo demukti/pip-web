@@ -141,11 +141,12 @@ raise; these two call everything, so with a hand this close, folding is fine").
 
 - **Fifteen big blinds or fewer:** the game adds `shoveChart`, from the shove chart Pip
   already teaches (`lib/drills/shoveRange`): shove, fold or close, and what shoving is
-  worth.
+  worth. Its fold is not always the answer: see [Short stacks](#short-stacks-two-rules).
 - **Above fifteen:** the service looks the spot up in Pip's opening chart
   (`live-state/chart.mjs`, read by `live-state/solver.mjs`) and sends the model a `solver`
   entry beside the hand. Heads-up the small blind is the button, a different game with
-  its own chart (below), and with more than five players behind the entry says to play
+  its own chart (below; from fifteen to sixty big blinds it is a starting point and the
+  model decides), and with more than five players behind the entry says to play
   tighter than the six-handed chart.
 
 **What the chart holds.** For five seats at ten stack steps (20 to 100 big blinds; the
@@ -191,7 +192,7 @@ where they apply: from 60 big blinds (the smaller of the two stacks) they decide
 opening chart; from 25 to 60 the entry is marked close, its verdict is worded as a
 starting point, and a `note` says the chart fits loosely and to re-raise only a hand
 worth getting all in with, so the model decides (the first live hand in this range
-re-raised 6-5 suited with a third of the stack, straight off the deep chart); under 25, and against a raise of more than 3.5 big blinds, there is
+re-raised 6-5 suited with a third of the stack, straight off the deep chart); under 25 the reshove table answers instead ([Short stacks](#short-stacks-two-rules)), and against a raise of more than 3.5 big blinds there is
 no entry. A re-raise is sized at three times the raise, four from the blinds. The entry
 also says who acts last after the flop (`position`): on the first live facing-a-raise
 hand the model called the cutoff out of position against a hijack raise, so it is now
@@ -216,7 +217,21 @@ model decides it on equity and the price as before. The rules tell the model the
 verdict outranks the equity-against-pot-odds comparison here, because that equity is
 against a guessed range and this is against the shover's real one.
 
-**Who decides, and the instant advice line.** Where the play is clearly the standard one,
+**Who decides, and the instant advice line.** The line says what the charts prove and no
+more, in one of three forms (2026-12-06):
+
+| Form | When | Line 1 | The model |
+| --- | --- | --- | --- |
+| One play | every chart that covers the spot agrees | "Fold.", "Raise to 25." | explains, never reverses |
+| A choice | the charts rule a play out, or call it close, and do not pick | "Limp or fold.", "All in or call." | starts line 2 with the one it picks ("Call 500."), then why |
+| Nothing | no chart | the model's own | decides |
+
+A choice names only the plays left, never the one ruled out: why a shove is out is for
+the text under it. Before this a close hand had no line at all, and a line was one play
+even where the chart had priced only part of the answer, so the text under it argued
+with it ("the chart's answer is fold… calling is a close alternative").
+
+Where the play is clearly the standard one,
 the chart decides: the service sends the advice line itself ("Raise to 25.", `leadFor`)
 before the model has been asked, and gives it to the model as `shown`: line 1 of the
 model's own answer, to be carried on from as if it had written it. (Until 2026-12-05 the
@@ -228,6 +243,67 @@ against somebody else's all-in. On a follow-up the
 service never writes a line. The entry also carries the **pattern** ("the weakest
 offsuit king the CO plays at this depth is KTo; K9o is first played from the BTN"), so
 an answer teaches a rule and not one hand.
+
+## Short stacks: two rules
+
+On 2026-12-06 the coach told a player to fold queen-seven on the button heads-up with
+fourteen big blinds. Nothing was miscounted: the shove chart said shoving loses, and
+"shoving loses" was shown as "Fold.". An investigation of that tournament found the
+same flaw behind every odd answer, and `live-state/solver.mjs` now keeps two rules.
+
+**1. A chart speaks only for the plays it priced.** The shove chart prices an all-in
+against a fold and nothing else.
+
+- *Shoving loses* takes the all-in away. It is a fold only if no other chart plays the
+  hand. First in with fifteen big blinds or fewer, a hand the opening chart clearly
+  raises or limps at twenty (heads-up: the heads-up chart) gets "Raise or fold." or
+  "Limp or fold." and an entry that says why (`notAShove`). Outside the small blind
+  that starts at ten big blinds (`PUSH_FOLD_BELOW`); under it, all in or fold stands.
+- *Shoving wins* is a floor: folding is wrong, and a call may still be better.
+
+**2. A firm line needs the charts either side of the stack to agree.** The opening
+chart answers from its nearest step, and the shove chart's fifteen is read as the step
+under twenty (`SHOVE_AT_15`). Where the two steps around a stack part on playing the
+hand at all, it is close (`acrossTheJoin`): twos on the button were all in at 22 big
+blinds and a fold at 23, and are now "All in or fold." between the two steps.
+
+**The reshove table** (`RESHOVE` in `live-state/short.mjs`, written by `pnpm
+coach-short`). One raise in front and under twenty-five big blinds had no chart, and
+the model's one rule there, equity against pot odds, cannot see an all-in: asked 80
+times it never advised one, folded ace-jack on the button and called off a fifth of a
+ten big blind stack with twos. The table prices moving all in against folding for all
+fifteen seat pairings and heads-up, at nine depths from 8 to 25 big blinds
+(`lib/askCoach/reshove.ts`): the raiser holds what the opening chart plays from that
+seat at its shortest steps, and who calls is solved by the fictitious play the shove
+chart uses. Read at the steps either side of the stack, under rule 1:
+
+| The all-in | Outside the big blind | Big blind |
+| --- | --- | --- |
+| beats folding at both steps | "All in, N." | "All in or call." (it closes the action at a price) |
+| loses at both | "Fold." if the deep chart folds the hand too, else "Call or fold." | "Call or fold." |
+| close | "All in or fold." | no line |
+
+It is solved against the smallest raise (2 big blinds, 2.5 from the small blind),
+which leaves the least to win, so a bigger raise only makes an all-in better than it
+says. Unlike the opening chart it needs nothing outside the repository to rebuild.
+
+**Who acts last is said in every preflop spot where it is settled**: heads-up, and
+facing a raise or an all-in. An entry carries `position`; where there is no entry the
+service sends `position` beside the hand (`positionFor`). An answer with no chart
+entry had called the heads-up button "out of position".
+
+**Not covered** (the model decides, on the price): a raise of more than 3.5 big blinds;
+an all-in for more than fifteen; limpers at a table of three or more; a raise and a
+caller; a re-raise after the hero's own raise; heads-up first in between fifteen and
+twenty-five, where the shove is not priced. `tests/askCoachShort.test.ts` lists them,
+so a gap is a line there and not a surprise.
+
+**Known and left alone.** `hero.equity` before the flop counts every player still to
+act as an opponent (`showdownField`, upstream's), so facing a raise it reads low
+against the pot odds; the rules now say so and give the all-in-or-fold question to the
+table. The opening chart's values come from ranges solved with rake, which a
+tournament does not have, so its small pairs are on the tight side (threes fold first
+in with four behind up to 85 big blinds). Both need measuring before they are changed.
 
 **What it costs an answer.** Nothing: the chart is 40 KB inside the Worker, a lookup is
 under a tenth of a millisecond, and no storage is read. In a clear spot the first words
@@ -576,7 +652,7 @@ git fetch upstream --tags
 ```
 
 The coach's own files (`live-state/`, `src/lib/askCoach/`, `AskCoach.tsx`,
-`AskCoachSection.tsx`, `tests/askCoach*.test.ts`, `scripts/coach-chart.ts`,
+`AskCoachSection.tsx`, `tests/askCoach*.test.ts`, `scripts/coach-chart.ts`, `scripts/coach-short.ts`,
 `deploy-pip-tutor.yaml`, this doc and `docs/archive/`) do not exist upstream. A merge can conflict only here:
 
 | File | Change |
@@ -588,7 +664,7 @@ The coach's own files (`live-state/`, `src/lib/askCoach/`, `AskCoach.tsx`,
 | `src/store/game.ts` | `buildHandRecord` reveals by `showsHoleCards` (no coach code) |
 | `src/lib/poker/engine.ts`, `tests/engine.test.ts`, `tests/spectate.test.ts` | `showsHoleCards`, its tests, and the spectate test's matching regex |
 | `.github/workflows/deploy-cloudflare-pages.yaml` | Gated to `playpip/pip-web` |
-| `package.json`, `pnpm-lock.yaml` | `@anthropic-ai/sdk`; the `coach-chart` script |
+| `package.json`, `pnpm-lock.yaml` | `@anthropic-ai/sdk`; the `coach-chart` and `coach-short` scripts |
 | `.gitignore` | `/private/` (source ranges for the chart) |
 | `knip.json` | `live-state/worker.mjs` entry |
 | `.env.example` | `NEXT_PUBLIC_ASK_COACH_URL` |
@@ -633,4 +709,6 @@ who pays (docs/membership.md already lists coaching among what the membership se
 | Dry, 2026-11-28, the spot harness | `pnpm coach-spots --dry`: all seven spots build on the engine with the intended seats, lines and hands, and each shows the input the suspicion rested on: second pair on the turn at "Equity 78%, nothing to call", beaten by 181 of 1,035 holdings; top pair weak kicker check-raised at 68% equity; king high on the river at 20%. The line is 461 characters where the raw log was 948 |
 | Approximated, 2026-11-29, the spot harness before and after | No API key on the machine, so not the Worker's own call: the exact prompts (`--dump`) at `2edc674` (before) and `fb7d701` (after) were each put once to Sonnet 5.5 at low effort through a Claude Code subagent, which adds its own system prompt around the coach's. One sample a spot, so direction, not a measurement. Before, three of seven went where the brief suspected: second pair on the turn "Bet 115" because 78% equity and a passive caller "will pay"; top pair weak kicker check-raised by a tight passive player "Call 140" because 68% equity beats 27% pot odds; the missed draw on the river against a folder "Check". After, all seven took the expected line: "Check" with second pair ("a second bet needs a reason of its own, and 78% equity alone is not one"), "Fold" to the check-raise ("the 68% equity is measured in chips, not against that line"), "Bet 350" as a bluff against the folder, with the c-bet, the multiway check, the set's bet and the river value bet as before. Rough edges in the after answers, none from the rules: the set answer called Dana "she"; the multiway answer said the hero was "first to act among the players left" when the big blind had already checked. Answers kept outside the repo |
 | Automated, 2026-11-29, who still acts | 133 pass with the 1 added (full gate 1,972). `askCoachLine` (1 more): `behind` across a hand with five seats, the hero under the gun: 4 before the flop with the big blind's option counted; 1 on the flop once the big blind has checked to the hero with one player still behind; 0 facing a bet that the player behind has already called; 1 again on the turn. The dry harness shows the multiway spot at `behind: 2`, the heads-up spots at 0. The rules are 8,900 characters, still one cached block |
+| Automated, 2026-12-06, short stacks | 145 pass with the 12 added (`askCoachShort`). The tables whole, and solved again they come out as stored. Rule 1 swept over every seat, hand and stack from 3 to 15, six-handed and heads-up: a firm fold only where the deeper chart does not clearly play the hand (heads-up at fourteen big blinds the button's firm folds fall from half its hands to under a tenth). Rule 2 swept from 15 to 100 big blinds in half steps: no firm play next to a firm fold. The reshove table swept over every pairing, hand and half big blind from 6 to 25: an all-in that wins is never a fold, one that loses is never advised, a firm fold needs the deep chart too. The three hands of the tournament dealt on the real engine. Each sweep was checked to fail with its rule taken out |
+| By the real model, 2026-12-06, before and after | A local key, `streamCoach` itself, 17 spots at 10, 15, 17, 20 and 25 big blinds, no styles or reads sent. Before (two answers a spot): facing a raise, no all-in in 80 answers; 7-7 in the small blind, A-Q in the cutoff: call at every depth; A-J on the button: fold; heads-up Q-7 a fold at 15 and a limp at 10, 17 and 20. After (one a spot): those three all in from 10 to 20, K-T suited in the big blind "All in or call.", Q-7 heads-up "Limp or fold." and the model limps, twos on the button against a raise at 20 "Call or fold." and it split between the two. No answer said a chart had no entry |
 | Unverified | **The Worker's own answers** to the spot harness: `pnpm coach-spots` with a key at the two commits, about 15 cents, is the only check of the model as the product calls it (bare system prompt, no tools, the cache). The notes as the model applies them (Teach me ran to seven sentences once, one over its six), a refused API key, the rate limit as the player sees it, the bulb on a real phone (touch); follow-ups against the real model, the sheet on a real iPhone with the keyboard and dictation open (the visual-viewport sizing), and the sheet in Firefox and Safari |

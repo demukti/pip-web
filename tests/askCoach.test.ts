@@ -386,9 +386,9 @@ test.serial(
 )
 
 test.serial(
-  'a close first-in spot is the model’s to call: the chart beside it, no line shown',
+  'a close first-in spot: the line names the choice the chart leaves, and the model picks',
   async (t) => {
-    const calls = standIn(t, () => streamed(answerEvents(['Fold.\n', 'It is close.'])))
+    const calls = standIn(t, () => streamed(answerEvents(['Fold: it is close.'])))
     const { fetcher } = fixture()
     const close = {
       ...FIRST_IN,
@@ -398,13 +398,14 @@ test.serial(
       },
     }
     t.deepEqual(await lines(await ask(fetcher, await token(fetcher), { hand: close })), [
-      { type: 'text', text: 'Fold.\n' },
-      { type: 'text', text: 'It is close.' },
+      { type: 'text', text: 'Raise or fold.\n' },
+      { type: 'text', text: 'Fold: it is close.' },
       { type: 'done' },
     ])
     const sent = JSON.parse(calls[0].body.messages[0].content)
     t.true(sent.solver.close)
-    t.false('shown' in sent)
+    t.deepEqual(sent.solver.options, ['raise', 'fold'])
+    t.is(sent.shown, 'Raise or fold.')
   },
 )
 

@@ -181,8 +181,8 @@ test('the advice line is shown at once for a clear play, as a legal action', (t)
   t.is(leadFor(spot('utg', 100, '72o')), 'Fold.')
   t.is(leadFor(spot('btn', 20, '33')), 'All in, 200.')
   t.is(leadFor(spot('sb', 100, 'K2s')), 'Call 5.')
-  // A close hand is the model's to decide.
-  t.is(leadFor(spot('utg', 100, 'KJo')), null)
+  // A close hand: the line names the choice, and the model picks.
+  t.is(leadFor(spot('utg', 100, 'KJo')), 'Raise or fold.')
   // Not the hero's turn, the run over, or the play not legal: no line.
   const aces = spot('utg', 100, 'AA')
   t.is(leadFor({ ...aces, currentPlayerToAct: 'ai1' }), null)
@@ -195,11 +195,24 @@ test('the advice line is shown at once for a clear play, as a legal action', (t)
 })
 
 test('the advice line for a short stack comes from the game’s own shove chart', (t) => {
-  const short = (verdict: string) =>
-    withSpot(spot('btn', 12, 'A5s'), { shoveChart: { stackBb: 12, verdict } })
+  const short = (verdict: string, hand = '72o', stackBb = 12) =>
+    withSpot(spot('btn', stackBb, hand), { shoveChart: { stackBb, verdict } })
   t.is(leadFor(short('shove')), 'All in, 120.')
   t.is(leadFor(short('fold')), 'Fold.')
-  t.is(leadFor(short('close')), null)
+  t.is(leadFor(short('close')), 'All in or fold.')
+  // The shove chart's fold only takes the all-in away: a hand the opening
+  // chart raises at its shortest depth is a small raise or a fold.
+  t.is(rows[20].btn.best[hands.indexOf('T9s')], 'R')
+  t.is(leadFor(short('fold', 'T9s')), 'Raise or fold.')
+  t.like(solverFor(short('fold', 'T9s')), {
+    play: 'raise',
+    close: true,
+    options: ['raise', 'fold'],
+    raiseToChips: 20,
+  })
+  // Under ten big blinds it is all in or fold, and the fold stands.
+  t.is(leadFor(short('fold', 'T9s', 9)), 'Fold.')
+  t.is(solverFor(short('fold', 'T9s', 9)), null)
 })
 
 test('the model is sent the chart’s answer beside the hand, and the line already shown', (t) => {
@@ -332,10 +345,14 @@ test('one raise in front: the play, the pattern and a legal re-raise', (t) => {
   const entry = solverFor(facing('bb', 'btn', mixed ?? ''))
   t.true(entry?.close)
   t.regex(entry?.verdict ?? '', /^Close: .+; the solver does both\./)
-  t.is(leadFor(facing('bb', 'btn', mixed ?? '')), null)
+  t.is(entry?.options?.length, 2)
+  t.regex(
+    leadFor(facing('bb', 'btn', mixed ?? '')) ?? '',
+    /^(Call|Re-raise|Fold) or (call|re-raise|fold)\.$/,
+  )
 })
 
-test('the charts are solved deep: a shorter stack is told so, a short one gets nothing', (t) => {
+test('the charts are solved deep: a shorter stack is told so, a short one gets the reshove table', (t) => {
   const at40 = solverFor(facing('bb', 'btn', '72o', { stackBb: 40 }))
   t.regex(at40?.note ?? '', /Solved at 100 big blinds, and this is 40/)
   // There the chart's play is a starting point, never the advice: a hand it
@@ -350,7 +367,8 @@ test('the charts are solved deep: a shorter stack is told so, a short one gets n
   t.is(leadFor(facing('btn', 'mp', '65s', { stackBb: 31 })), null)
   t.is(leadFor(facing('bb', 'btn', '72o', { stackBb: 40 })), null)
   t.false('note' in (solverFor(facing('bb', 'btn', '72o', { stackBb: 60 })) ?? {}))
-  t.is(solverFor(facing('bb', 'btn', '72o', { stackBb: 24 })), null)
+  // Under twenty-five it is the reshove table's, not this chart's.
+  t.regex(solverFor(facing('bb', 'btn', '72o', { stackBb: 24 }))?.source ?? '', /reshove chart/)
   // Not the raise the chart was solved against, nor a spot it has.
   t.is(solverFor(facing('bb', 'btn', 'AA', { raiseToBb: 5 })), null)
   t.is(solverFor(facing('btn', 'bb', 'AA')), null)
@@ -368,7 +386,10 @@ test('heads-up: the small blind’s first move, and the big blind against a rais
   const shorter = withSpot(spot('sb', 30, 'AA'), { playersDealt: 2 })
   t.truthy(solverFor(shorter)?.note)
   t.is(leadFor(shorter), null)
-  t.is(solverFor(withSpot(spot('sb', 20, 'AA'), { playersDealt: 2 })), null)
+  // Down to the shove chart's fifteen, the same: a starting point, with no line.
+  const short = withSpot(spot('sb', 20, 'AA'), { playersDealt: 2 })
+  t.regex(solverFor(short)?.note ?? '', /Solved at 100 big blinds, and this is 20/)
+  t.is(leadFor(short), null)
 
   const raised = facing('bb', 'sb', 'AA', { playersDealt: 2 })
   t.like(solverFor(raised), { seat: 'BB', play: 're-raise' })
@@ -427,8 +448,8 @@ test('facing a short stack’s all-in: the advice line is the shove chart’s ca
   })
   t.is(leadFor(shoved('call')), 'Call 80.')
   t.is(leadFor(shoved('fold')), 'Fold.')
-  // Close is the model's to call, and so is an all-in with no chart answer.
-  t.is(leadFor(shoved('close')), null)
+  // Close: the line names the choice. An all-in with no chart answer has none.
+  t.is(leadFor(shoved('close')), 'Call or fold.')
   const deep = facing('bb', 'btn', 'A9o', {
     kind: 'shove',
     raiseToBb: 40,
