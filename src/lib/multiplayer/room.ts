@@ -96,6 +96,15 @@ export const FINISHED_EXPIRE_MS = 30 * 60 * 1000
 export const EMPTY_HOLD_MS = 10 * 60 * 1000
 /** Timeouts in a row before a player is treated as away. */
 export const AWAY_AFTER_TIMEOUTS = 2
+/**
+ * Slow games: moves missed in a row before a player is out of the game (Will,
+ * 2026-11-29). Nobody plays for anybody; a miss checks or folds so the hand
+ * can go on, and the last one takes them off the table like the `out` rule.
+ * The hour clock allows more, since two missed hours is only an afternoon.
+ */
+export function slowMissesAllowed(moveHours: number | undefined): number {
+  return (moveHours ?? DEFAULT_MOVE_HOURS) === 1 ? 4 : 2
+}
 /** A move set ahead of time is made this long after the turn reaches it, so it can be seen. */
 export const PRE_MS = 350
 /** A slow game nobody has started is cleared after three days; a finished one shows for a week. */
@@ -154,6 +163,10 @@ export interface RoomPlayer {
   avatar: AvatarSpec
   /** An avatar ring id (config/cosmetics), drawn round a person's face. */
   ring: string | null
+  /** A person's Pip Rating, when the table may show it (rooms/src/rating.ts). */
+  rating?: number
+  /** The flair after a person's name (config/flairs), when they wear one. */
+  flair?: string
   bot: boolean
   /** Which cast character a bot is. Absent on a quick-match stranger. */
   characterId?: string
@@ -165,10 +178,23 @@ export interface RoomPlayer {
   left: boolean
   /** Turns run out in a row. Reset whenever they act. */
   timeouts: number
+  /**
+   * Slow games: moves missed in a row. Reset only by a move of their own (one
+   * set ahead counts); opening the game does not. `slowMissesAllowed` of them
+   * and they are out.
+   */
+  missed?: number
+  /**
+   * The hand (`handIndex`) in which the server last made a move for them
+   * because their time ran out. That hand is not rated for them.
+   */
+  movedFor?: number
   /** Where they finished, once they have. */
   place: number | null
   /** Out after the hand in progress: they left under the `out` rule, or the host removed them. */
   standing?: boolean
+  /** Slow games: they left on purpose, so the game is off their Home from then on. */
+  quit?: boolean
   /** Slow games: the hours their clock stops for. */
   quiet?: Quiet
   /** A move set ahead of their turn. Seen by nobody else. */
@@ -206,6 +232,12 @@ export interface RoomState {
    * opened before 2026-11-02, which keeps what it was opened with.
    */
   freeHost?: true
+  /**
+   * On the open tables list on Multiplayer, for anybody to join, until it is
+   * dealt or full (Will, 2026-11-23). Decided once, when the room is opened.
+   * Strangers sit down at it, so it has no camera or voice (`mediaAllowed`).
+   */
+  listed?: true
   phase: RoomPhase
   players: RoomPlayer[]
   hand: HandState | null
@@ -238,6 +270,13 @@ export interface Joiner {
   name: string
   avatar: AvatarSpec
   ring: string | null
+  /**
+   * Their Pip Rating as the table may show it, or null when it may not
+   * (rooms/src/rating.ts). Left out by a caller that did not ask.
+   */
+  rating?: number | null
+  /** The flair after their name, or null for none. Left out by a caller that did not ask. */
+  flair?: string | null
   /** Their quiet hours, which a slow game's clock skips. */
   quiet?: Quiet
 }
@@ -267,10 +306,11 @@ export function hosted(state: Pick<RoomState, 'kind'>): boolean {
 
 /**
  * Whether camera and voice pass at this table: the rooms friends share by
- * code, when the host has the membership. Never at quick match.
+ * code, when the host has the membership. Never at quick match, and never at
+ * an open table, where anybody can sit down.
  */
-export function mediaAllowed(state: Pick<RoomState, 'kind' | 'freeHost'>): boolean {
-  return hosted(state) && !state.freeHost
+export function mediaAllowed(state: Pick<RoomState, 'kind' | 'freeHost' | 'listed'>): boolean {
+  return hosted(state) && !state.freeHost && !state.listed
 }
 
 /** The most seats this room's host may set. */
@@ -297,11 +337,14 @@ export function createRoom(opts: {
   hostBlocks?: string[]
   /** Hosted without the membership: fewer seats, no camera or voice. */
   freeHost?: boolean
+  /** On the open tables list, for anybody to join. */
+  listed?: boolean
   now: number
 }): RoomState {
   const { venue, now } = opts
   const slow = opts.kind === 'slow'
   const freeHost = Boolean(opts.freeHost) && opts.kind !== 'quick'
+  const listed = Boolean(opts.listed) && opts.kind !== 'quick'
   const seats =
     opts.kind === 'quick'
       ? venue.seats
@@ -330,6 +373,7 @@ export function createRoom(opts: {
       ...(slow ? { moveHours: DEFAULT_MOVE_HOURS, ending: DEFAULT_ENDING } : {}),
     },
     ...(freeHost ? { freeHost: true as const } : {}),
+    ...(listed ? { listed: true as const } : {}),
     phase: 'lobby',
     players: [],
     hand: null,
@@ -368,6 +412,8 @@ function seat(state: RoomState, j: Joiner): RoomState {
     left: false,
     timeouts: 0,
     place: null,
+    ...(typeof j.rating === 'number' ? { rating: j.rating } : {}),
+    ...(typeof j.flair === 'string' ? { flair: j.flair } : {}),
     ...(j.quiet ? { quiet: j.quiet } : {}),
   }
   return { ...state, players: [...state.players, player], nextSeat: state.nextSeat + 1 }
@@ -413,6 +459,11 @@ export function join(state: RoomState, j: Joiner, now: number, rng?: Rng): Resul
             ...(state.phase === 'lobby' ? { name: j.name, avatar: j.avatar, ring: j.ring } : {}),
             // Quiet hours are kept up to date whenever they open the game.
             ...(j.quiet ? { quiet: j.quiet } : {}),
+            // So is the rating beside their name: read again each time they
+            // come back, and taken away if it may no longer be shown.
+            ...(j.rating !== undefined ? { rating: j.rating ?? undefined } : {}),
+            // And the flair, the same way.
+            ...(j.flair !== undefined ? { flair: j.flair ?? undefined } : {}),
           }
         : p,
     )
@@ -459,6 +510,9 @@ export function disconnect(state: RoomState, userId: string, now: number): RoomS
  * whoever has been there longest, so a room is never left with nobody able to
  * start it. Once the game is on, the seat and chips stay (a sit-and-go has no
  * cashing out) and their turns are folded for them until they bust or come back.
+ *
+ * A slow game has no coming back to wait for: leaving one is always leaving
+ * for good, as under the `out` rule, whatever the room's own rule says.
  */
 export function leave(state: RoomState, userId: string, now: number): RoomState {
   const player = playerFor(state, userId)
@@ -473,9 +527,18 @@ export function leave(state: RoomState, userId: string, now: number): RoomState 
     }
     return bump({ ...state, players, hostUserId })
   }
-  const out = state.settings.leaving === 'out'
+  const slow = state.kind === 'slow'
+  const out = slow || state.settings.leaving === 'out'
   const players = state.players.map((p) =>
-    p.userId === userId ? { ...p, left: true, connected: false, standing: p.standing || out } : p,
+    p.userId === userId
+      ? {
+          ...p,
+          left: true,
+          connected: false,
+          standing: p.standing || out,
+          ...(slow ? { quit: true } : {}),
+        }
+      : p,
   )
   const next = { ...state, players }
   return state.phase === 'playing' ? retime(next, now) : bump(next)
@@ -826,11 +889,12 @@ function toActPlayer(state: RoomState): RoomPlayer | undefined {
 
 /**
  * A slow game's turn: the move clock outside the player's quiet hours. Being
- * offline is the normal state here, so it changes nothing; somebody who has
- * timed out twice running, or left, is sat out and moved for at once.
+ * offline is the normal state here, so it changes nothing, and nor do missed
+ * moves: everybody gets the whole clock until they are out. Only somebody who
+ * left is moved for at once.
  */
 function slowTurnEnd(state: RoomState, player: RoomPlayer, from: number): number {
-  if (player.left || player.timeouts >= AWAY_AFTER_TIMEOUTS) return from + 400
+  if (player.left) return from + 400
   const hours = state.settings.moveHours ?? DEFAULT_MOVE_HOURS
   return slowDeadline(from, hours * 60 * 60 * 1000, player.quiet)
 }
@@ -999,6 +1063,7 @@ export function act(state: RoomState, userId: string, action: Action, now: numbe
       ? {
           ...p,
           timeouts: 0,
+          missed: 0,
           left: false,
           pre: undefined,
           // Acting means they have seen the table as it was.
@@ -1157,7 +1222,7 @@ export function tick(
       const applied = apply(state, move)
       if (!applied) return reschedule(state, now)
       const players = applied.players.map((p) =>
-        p.id === player.id ? { ...p, pre: undefined, timeouts: 0 } : p,
+        p.id === player.id ? { ...p, pre: undefined, timeouts: 0, missed: 0 } : p,
       )
       return after({ ...applied, players }, now)
     }
@@ -1167,9 +1232,18 @@ export function tick(
       const toAct = hand.players[hand.toActIndex]
       const applied = apply(state, timeoutAction(hand))
       if (!applied) return reschedule(state, now)
-      const players = applied.players.map((p) =>
-        p.id === toAct?.id && !p.left ? { ...p, timeouts: p.timeouts + 1 } : p,
-      )
+      const slow = state.kind === 'slow'
+      const allowed = slowMissesAllowed(state.settings.moveHours)
+      const players = applied.players.map((p) => {
+        if (p.id !== toAct?.id) return p
+        const movedFor = { ...p, movedFor: state.handIndex }
+        if (p.left) return movedFor
+        if (!slow) return { ...movedFor, timeouts: p.timeouts + 1 }
+        const missed = (p.missed ?? 0) + 1
+        // Out after this hand, as if they had left under the `out` rule.
+        if (missed >= allowed) return { ...movedFor, missed, left: true, standing: true }
+        return { ...movedFor, missed }
+      })
       return after({ ...applied, players }, now)
     }
     default:

@@ -28,6 +28,7 @@ import { type FreeReportRecord, openFreeReport } from '@/lib/membership/freeRepo
 import { type QuickBests, type QuickRounds, recordBest, spendFreeRound } from '@/lib/quick/rounds'
 import { deepRead } from '@/lib/deepCoach'
 import { claimable, rewardFor, yourTable, type Reward, type RewardRecord } from '@/lib/dailyReward'
+import { endedLoans, lend, type Loans } from '@/lib/loans'
 import { DEFAULT_PLAYER_NAME } from '@/lib/newPlayer'
 import {
   emptyRating,
@@ -194,6 +195,12 @@ export interface ProfileState {
   streak: PlayStreak
   /** Chip Shop purchases (item ids). Style, never edge — see docs/shop.md. */
   owned: string[]
+  /**
+   * The one Chip Shop item the player is saving up for (an item id), or null.
+   * Pinned in the shop, shown on Home with how far there is to go, and cleared
+   * when it is bought (lib/shopWant).
+   */
+  savingFor: string | null
   /** Equipped deck face: 'classic' or an owned face id (e.g. 'face-fourcolor'). */
   deckFace: string
   /** Equipped table finish (an owned finish id), or null for the plain table. */
@@ -206,6 +213,10 @@ export interface ProfileState {
    * player picked.
    */
   avatarRing: string | null
+  /** Tasters: items lent by the streak, and the last day each is yours (lib/loans). */
+  loans: Loans
+  /** The flair after your name (config/flairs), or null for none. */
+  flair: string | null
   /** Equipped dealer button. Always set — the house's is free and is the default. */
   dealerButton: string
   /** Equipped sound pack. Always set — 'sound-house' is what Pip has always been. */
@@ -351,9 +362,18 @@ export interface ProfileState {
   setHaptics: (value: boolean) => void
   /** Buy a Chip Shop item: deducts the price, records ownership. No-op if owned or short. */
   buyItem: (id: string, price: number) => void
+  /** Pin a Chip Shop item to save up for, or null to stop. */
+  setSavingFor: (id: string | null) => void
   setDeckFace: (id: string) => void
   setTableFinish: (id: string | null) => void
   setAvatarRing: (id: string | null) => void
+  setFlair: (id: string | null) => void
+  /**
+   * Put away the loans that have ended, and take off anything of theirs that
+   * is still on. `keeps` says whether the player has the item some other way
+   * by now (bought it, or the membership includes it).
+   */
+  endLoans: (today: string, keeps: (id: string) => boolean) => void
   setDealerButton: (id: string) => void
   setSoundPack: (id: string) => void
   /** Sitting down at today's Daily — marks it played immediately. */
@@ -401,7 +421,8 @@ export interface ProfileState {
    * into the Roll and hands over a streak item if one is due. Returns what was
    * given, or null if today's was already claimed.
    */
-  claimDailyReward: (today: string, member: boolean) => Reward | null
+  /** `pick` is the id chosen on a pick day (lib/dailyReward); ignored otherwise. */
+  claimDailyReward: (today: string, member: boolean, pick?: string) => Reward | null
   /** Fold one reviewed hand into the career table of priced decisions. */
   recordReviewHand: (hand: ReviewHand) => void
   /** One hand's rated decisions into the Pip Rating. */
@@ -414,7 +435,7 @@ export interface ProfileState {
 /** The dealer button everybody starts with — free, and the one already on the table. */
 const DEFAULT_DEALER_BUTTON = DEALER_BUTTONS[0].id
 
-export const PERSIST_VERSION = 33
+export const PERSIST_VERSION = 36
 const PERSIST_KEY = 'pip.profile'
 
 /** A kind you have never answered a spot from. */
@@ -454,9 +475,12 @@ export const useProfile = create<ProfileState>()(
       daily: null,
       streak: emptyStreak(),
       owned: [],
+      savingFor: null,
       deckFace: 'classic',
       tableFinish: null,
       avatarRing: null,
+      loans: {},
+      flair: null,
       dealerButton: DEFAULT_DEALER_BUTTON,
       soundPack: DEFAULT_SOUND_PACK.id,
       challengeWins: [],
@@ -579,11 +603,38 @@ export const useProfile = create<ProfileState>()(
         set((s) => {
           // Spending never moves peakRoll — rank is about winnings, not thrift.
           if (s.owned.includes(id) || s.roll < price) return s
-          return { owned: [...s.owned, id], roll: s.roll - price }
+          return {
+            owned: [...s.owned, id],
+            roll: s.roll - price,
+            // Bought is no longer being saved for.
+            ...(s.savingFor === id ? { savingFor: null } : {}),
+          }
         }),
+      setSavingFor: (id) => set({ savingFor: id }),
       setDeckFace: (id) => set({ deckFace: id }),
       setTableFinish: (id) => set({ tableFinish: id }),
       setAvatarRing: (id) => set({ avatarRing: id }),
+      setFlair: (id) => set({ flair: id }),
+      endLoans: (today, keeps) =>
+        set((s) => {
+          const ended = endedLoans(s.loans, today)
+          if (ended.length === 0) return s
+          const loans = Object.fromEntries(
+            Object.entries(s.loans ?? {}).filter(([id]) => !ended.includes(id)),
+          )
+          // Whatever of theirs is still on comes off, back to the plain one.
+          const gone = (id: string | null) => id !== null && ended.includes(id) && !keeps(id)
+          return {
+            loans,
+            ...(gone(s.avatarRing) ? { avatarRing: null } : {}),
+            ...(gone(s.flair) ? { flair: null } : {}),
+            ...(gone(s.tableFinish) ? { tableFinish: null } : {}),
+            ...(gone(s.cardBack) ? { cardBack: DEFAULT_CARD_BACK.id } : {}),
+            ...(gone(s.deckFace) ? { deckFace: 'classic' } : {}),
+            ...(gone(s.dealerButton) ? { dealerButton: DEFAULT_DEALER_BUTTON } : {}),
+            ...(gone(s.soundPack) ? { soundPack: DEFAULT_SOUND_PACK.id } : {}),
+          }
+        }),
       setDealerButton: (id) => set({ dealerButton: id }),
       // The pack is applied to the engine by whoever sets it (the Style picker)
       // and at boot (AppBoot). Not here: the store is persisted state and
@@ -689,18 +740,28 @@ export const useProfile = create<ProfileState>()(
         if (next !== bests) set({ quickBests: next })
         return before
       },
-      claimDailyReward: (today, member) => {
+      claimDailyReward: (today, member, pick) => {
         const s = get()
         if (!claimable(s.dailyReward, today)) return null
         const streak = recordPlay(s.streak ?? emptyStreak(), today)
-        const reward = rewardFor(streak.current, yourTable(s.venueRecords).buyIn, member)
-        const gift = reward.unlock && !s.owned.includes(reward.unlock.id) ? reward.unlock.id : null
+        const due = rewardFor(streak.current, yourTable(s.venueRecords).buyIn, member, s.owned)
+        // A pick day: the one chosen, or the first on offer if none was.
+        const chosen =
+          due.choices.length > 0 ? (due.choices.find((c) => c.id === pick) ?? due.choices[0]) : null
+        const reward = chosen ? { ...due, unlock: chosen, choices: [] } : due
+        // A taster is lent, not given: it never goes into `owned`.
+        const lent = reward.unlock?.loanDays && reward.unlock.item ? reward.unlock : null
+        const gift =
+          reward.unlock && !lent && !s.owned.includes(reward.unlock.id) ? reward.unlock.id : null
         // A gift, not winnings: the Roll goes up and the peak (rank) does not.
         set({
           dailyReward: { lastClaim: today },
           streak,
           roll: s.roll + reward.chips,
           ...(gift ? { owned: [...s.owned, gift] } : {}),
+          ...(lent?.item && lent.loanDays
+            ? { loans: lend(s.loans, lent.item.id, today, lent.loanDays) }
+            : {}),
         })
         track('daily-reward-claimed')
         return reward
@@ -732,9 +793,12 @@ export const useProfile = create<ProfileState>()(
           daily: null,
           streak: emptyStreak(),
           owned: [],
+          savingFor: null,
           deckFace: 'classic',
           tableFinish: null,
           avatarRing: null,
+          loans: {},
+          flair: null,
           dealerButton: DEFAULT_DEALER_BUTTON,
           soundPack: DEFAULT_SOUND_PACK.id,
           challengeWins: [],
@@ -952,11 +1016,19 @@ export function migrateProfile(persisted: unknown, fromVersion: number): Profile
   if (fromVersion < 32) {
     s.rating = { ...parseRating(s.rating), peak: null, history: [], dayStart: null }
   }
-  // v32 → v33: the reads count the play after the flop apart from the play
+  // v32 → v33: the Chip Shop item being saved for (lib/shopWant). Nothing yet.
+  if (fromVersion < 33) s.savingFor = null
+  // v33 → v34: the flair after your name (config/flairs). None chosen.
+  if (fromVersion < 34) s.flair = null
+  // v34 → v35: tasters, items lent by the streak (lib/loans). None yet.
+  if (fromVersion < 35) s.loans = {}
+  // v35 → v36: the reads count the play after the flop apart from the play
   // before it, and the bluffs somebody was caught in (lib/reads). Nothing
   // counted so far says which street it was on, so the new counters start at
   // zero and the reads built on them appear once they have been watched again.
-  if (fromVersion < 33) {
+  // Filling is idempotent: a fork that shipped these counters as its own v33
+  // keeps what it counted, and gets the fields upstream's v33 added.
+  if (fromVersion < 36) {
     s.tendencies = fillSeatStats(s.tendencies)
     s.castRecords = Object.fromEntries(
       Object.entries(s.castRecords ?? {}).map(([id, record]) => [
@@ -964,6 +1036,7 @@ export function migrateProfile(persisted: unknown, fromVersion: number): Profile
         { ...record, stats: fillSeatStats(record.stats) },
       ]),
     )
+    s.savingFor ??= null
   }
   return s
 }

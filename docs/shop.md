@@ -150,12 +150,91 @@ Cheap to decide now, a migration to fix later — so it is decided.
 Rule 1 still governs: a member card back is a card back. Style and story, never
 edge.
 
-## Surfacing doctrine
+## Surfacing
 
-Same as the chip shelf: **the shop is there when you go looking.** No sale
-banners, no NEW dots, no rotating stock, no countdowns. Prices span the whole
-game so the shop is fun at a 400-chip Roll (finishes) and at a million (you
-know the one).
+**Changed on 2026-12-06 (Will).** The rule used to be "the shop is there when
+you go looking": nothing outside the shop ever mentioned it. Nobody was looking.
+The week of 23–29 Nov had 235 daily reward claims and no sign of anybody
+spending them, so the shop now says three things outside its own door. Still no
+sale banners, no rotating stock, no countdowns, and nothing is ever payable in
+money.
+
+- **Your chips on the shop's row.** The sidebar's "Pearl's counter" row ends in
+  your chip balance. Your own Roll, shown only to you.
+- **Saving for.** An item you cannot afford yet has "Save up for this" where Buy
+  would be. One item at a time (`profile.savingFor`, `PERSIST_VERSION` 33): it
+  wears a bookmark on its tile, and Home shows it under the daily reward with a
+  bar and what is left to go. When the Roll covers it the card says so and opens
+  the shop on it. Buying it clears the pin; so does Stop.
+- **Now in reach.** With nothing pinned, Home names the dearest item the Roll
+  has come to cover since the shop was last opened, once. Opening the shop marks
+  that Roll as seen (`pip.shopSeenRoll`, this device only), so the line goes
+  until a bigger Roll covers something dearer.
+
+The rules are `lib/shopWant.ts` (tested in `tests/shopWant.test.ts`); the card is
+`components/menu/ShopWant.tsx`.
+
+**Events** (Umami, names only): `shop-open`, `shop-save`, `shop-buy`.
+
+## Flairs (2026-12-06)
+
+The small mark after your name (Will: "flairs like chess.com have"). One at a
+time, or none. `src/config/flairs.ts` is the list; `components/Flair.tsx` draws
+them.
+
+| | How | Stock |
+|---|---|---|
+| **Free** | everybody has them | eight emoji: Joker, Dice, Clover, Shark, Fish, Rock, Coffee, Moon |
+| **Bought** | chips | Spade (500) · Cherries (1k) · Bolt (2k) · Horseshoe (3.5k) · Bullseye (5k) · Stack (8k) · Rocket (12k) · Star (20k) · Gem (40k) · Trophy (75k) · Crown (150k) |
+| **Earned** | a streak | Ember (day 45) · Comet (day 220) |
+| **Members** | the membership | The Pip (included) · Laurel (100k on the members' shelf) |
+
+A free flair is an emoji and every other flair is drawn for Pip, so a bought or
+earned one never looks like a free one (`tests/flairs.test.ts` holds that).
+
+- **Where it is chosen:** the shop's Flairs shelf, and the Flair tab in Style.
+- **Where it shows now:** after your own name in the sidebar and the bar, after
+  the name on a profile, after a friend's name in the friends list, and at a
+  multiplayer seat (the nameplate, the room lobby and the player's sheet). The
+  room server reads it with the rating as they sit down (`rooms/src/rating.ts`).
+  It also shows on the leaderboard's rows and in search and suggested players
+  (`supabase/migrations/20261206200000_list_flairs.sql`), for a signed-in
+  viewer: a signed-out visitor's leaderboard has names and ratings only.
+- **Stored** as `profile.flair` on the device (`PERSIST_VERSION` 34) and, for a
+  player with a public profile, `player_profiles.flair`, sent by
+  `set_profile_flair` whenever it changes
+  (`supabase/migrations/20261206180000_profile_flair.sql`). The database checks
+  the id's shape and not ownership, like every other cosmetic.
+
+## More stock (2026-12-06)
+
+- **Card backs:** Terracotta (1.5k) · Lagoon (2.5k) · Plum (3.5k) · Mustard
+  (7.5k) · Frost (12k) · Indigo (15k) · Coral (20k).
+- **Table finishes:** Clay (1k) · Lagoon (4k) · Plum (5k) · Dune (10k) · Navy
+  (12k) · Rosewood (20k).
+- **Backgrounds**, a new shelf: paintings to put behind a profile
+  (`config/backdrops.ts`). The Cabin (2k) · The Motel (5k) · The Pier (8k) ·
+  The Rooftop (12k) · The Glasshouse (20k). Held in `owned` as `backdrop-<id>`
+  and chosen from Background on the profile, not equipped in the shop. Nine more
+  are earned by a streak (docs/daily-reward.md) and sit on the Streak shelf.
+
+## The Style dialog (rebuilt 2026-12-06)
+
+`components/settings/StyleDialog.tsx` is where you choose among what you own. It
+is a roomy picker like the shop: one stretch of table wearing the whole look
+(cloth, card back, your two cards, your face with its ring, the dealer button),
+and a tab per kind over a grid of tiles.
+
+- A tile you own goes straight on.
+- A tile you do not own is **tried on**: the table shows it under a "Trying on"
+  label, nothing is equipped, and the button under the table says how it is come
+  by. For anything chips buy the button opens the shop on that item; a members'
+  item goes to `/membership`; a win or a streak is named.
+- Card backs list yours first, then what chips buy, then wins, streaks and the
+  members' backs.
+
+It replaced six scrolling strips of small swatches in a narrow dialog, where a
+locked thing explained itself in a hint line and went nowhere.
 
 ## Follow-ups (discussed, deliberately not in v1)
 

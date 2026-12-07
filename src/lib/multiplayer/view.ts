@@ -19,6 +19,7 @@ import {
   type RoomPhase,
   type RoomSettings,
   type RoomState,
+  slowMissesAllowed,
 } from './room'
 import type { PreAction, Quiet } from './slow'
 
@@ -27,6 +28,10 @@ export interface SeatView {
   name: string
   avatar: AvatarSpec
   ring: string | null
+  /** Their Pip Rating, when it may be shown. Absent for a bot. */
+  rating?: number
+  /** The flair after their name, when they wear one. Absent for a bot. */
+  flair?: string
   bot: boolean
   characterId?: string
   host: boolean
@@ -56,9 +61,11 @@ export interface RoomView {
   maxSeats: number
   /**
    * Whether camera and voice pass at this table. False at a room hosted
-   * without the membership, and at quick match.
+   * without the membership, at an open table, and at quick match.
    */
   media: boolean
+  /** On the open tables list, for anybody to join. */
+  listed: boolean
   prize: number
   /** The host's table rules. */
   settings: RoomSettings
@@ -79,6 +86,8 @@ export interface RoomView {
   pre: PreAction | null
   /** Slow games: how far you had watched, so the catch-up starts there. */
   seen: { hand: number; actions: number } | null
+  /** Slow games: missing your next move puts you out of the game. Only ever yours. */
+  lastChance: boolean
   /** Slow games: the last few finished hands, as you may see them. Oldest first. */
   history: { index: number; hand: HandState }[]
 }
@@ -124,6 +133,7 @@ export function viewFor(state: RoomState, userId: string | null): RoomView {
     handIndex: state.handIndex,
     maxSeats: state.maxSeats,
     media: mediaAllowed(state),
+    listed: state.listed === true,
     prize: state.prize,
     startedAt: state.startedAt,
     settings: state.settings,
@@ -139,6 +149,8 @@ export function viewFor(state: RoomState, userId: string | null): RoomView {
       name: p.name,
       avatar: p.avatar,
       ring: p.ring,
+      ...(p.rating !== undefined ? { rating: p.rating } : {}),
+      ...(p.flair !== undefined ? { flair: p.flair } : {}),
       bot: p.bot,
       characterId: p.characterId,
       host: p.userId !== null && p.userId === state.hostUserId,
@@ -156,6 +168,11 @@ export function viewFor(state: RoomState, userId: string | null): RoomView {
     version: state.version,
     pre: me?.pre ?? null,
     seen: me?.seen ?? null,
+    lastChance:
+      state.kind === 'slow' &&
+      me !== undefined &&
+      !me.left &&
+      (me.missed ?? 0) + 1 >= slowMissesAllowed(state.settings.moveHours),
     history: (state.history ?? []).map((h) => ({
       index: h.index,
       hand: redactHand(h.hand, me?.id ?? null),

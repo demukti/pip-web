@@ -79,14 +79,15 @@ with the grader more than a person would; real players will sit lower than their
 ladder's regulars do not rate in ladder order (their difficulty is partly aggression, which
 this does not grade), which is why the bands are not named after venues.
 
-**Bands** (`RATING_BANDS`): Learning (under 800), Steady (800), Solid (1200), Strong (1600),
+**Bands** (`RATING_BANDS`): Novice (under 800; "Learning" until 2026-12-06, which was too long for the ladder), Steady (800), Solid (1200), Strong (1600),
 Expert (2000), Master (2400). None reuses a Roll title from `config/ranks.ts`.
 
 ## What counts
 
 Every Hold'em hand dealt through `store/game.ts`: the ladder, the Rail, the Daily, the freeroll,
-Hold'em side tables and quick games that deal through the store. Not other variants (the pricing
-is two-card equity), not drills, not multiplayer rooms (yet). `ratedDecisionsOf`
+Hold'em side tables and quick games that deal through the store, and **every multiplayer game**:
+private rooms, open tables and slow games (Will, 2026-11-27: "slow games don't seem to affect
+rating... it should"). Not other variants (the pricing is two-card equity), not drills. `ratedDecisionsOf`
 (`src/lib/rating/hand.ts`) turns a finished hand into its rated decisions, and both the store and
 `pnpm rating-calibrate` call it, so the calibration measures exactly what the table rates.
 
@@ -121,6 +122,25 @@ Two families of decision (Will, 2026-11-05: "measure more factors too, like rais
 **Only what the player could see.** The cost comes from the `HeroDecision` snapshot, taken
 when the player acted, and the hero's own hole cards. A format that hides a card from the
 player (Mystery Card) must leave it out of the snapshot or mark the venue `unrated`.
+
+### Multiplayer: rated by the room server
+
+A room hand is never priced on a device. When it finishes, the room server builds each
+person's copy from what their seat saw (`lib/multiplayer/games.ts`), runs the same
+`ratedDecisionsOf`, and writes the decisions to `public.rating_inbox` (service role only,
+`record_room_hands`). `submit-rating` counts the inbox with every submission, and on a read
+with an empty queue (`decideSubmission`'s `served`): first, outside the client's rate and
+timing checks, because the server saw them dealt and they finish at their own pace beside the
+device's hands. They still go through the shape checks and the 60-point limit. The device asks
+three seconds after a hand finishes in front of the player, and three seconds after they open
+a table (a slow game finishes hands while they are away), so the move lands at the table
+(`readRatingSoon(true)`, Will 2026-12-04: a slow table "didn't move from 1086"). It asks again
+about 20 seconds after a room deals, which catches a write the first read was too early for,
+and adopts what comes back. Home reads the row each time it opens, at most once a minute.
+
+A hand in which the server moved for you because your time ran out (`RoomPlayer.movedFor`) is
+kept in your games but not rated (Will, 2026-11-29): a check or fold you never chose is not a
+decision.
 
 ## Storage
 
@@ -175,6 +195,92 @@ hands (multiplayer).
 | History graph, what is moving it | no | no (one line to `membershipFor('rating')`) | yes |
 
 Events: `rating-sheet-opened`, `leaderboard-opened` (once a tab).
+
+## On Home
+
+The Pip Rating is the big number on Home by default (`menu/HomeNumber`, Will 2026-11-29). It
+took the spot from the Roll: the Roll is spent at every buy-in, so a headline made of it
+shrinks each time you sit down, and the rating is only earned.
+
+**Tapping the big number swaps it with the Roll** (Will, 2026-11-30), with a short slide, and
+the choice is kept on the device (`lib/homeNumber`, `pip.homeNumber`). Whichever is not big
+sits in the quiet row beside the streak, with its own "today". Both faces are stacked in one grid cell
+and cross-fade, so a swap never moves what is below. The big Roll has its title and peak under
+it, the way the rating has its band and peak. The sparkline is short (10rem, last 30 points).
+
+- No decisions yet: **Unrated**, "Rated after 50 more hands".
+- Provisional: the number, a Provisional pill, "Rated after N more hands".
+- Established: the number, "▲18 today", the band, the peak when it is above the number,
+  and a sparkline of the rating by day.
+
+The rating sheet opens from the band line under the big rating, or from the rating in the
+quiet row when the Roll is big. A build without `NEXT_PUBLIC_RATING` has only the Roll.
+
+## Where else it shows
+
+Added 2026-12-05 (Will: "explain it and make it as clear as possible during onboarding, and
+things to make people look at it and covet it. Like chess.com").
+
+- **The band ladder** (`rating/BandLadder`): the six bands as one row, the ones you have
+  passed filled and yours part filled. On the welcome flow's save step, in the rating sheet
+  and on the leaderboard's "Your Pip Rating" card.
+- **Welcome flow, save step** (`onboarding/WelcomeFlow` → `FirstRating`): the number the
+  first game started, the ladder, and one line on what moves it, above the account card. Kept
+  short so the account button stays in sight. "Your Pip Rating on the leaderboard" is one of
+  the account's reasons (`SavePlayer`).
+- **Sidebar** (`nav/Sidebar` → `Who`): the rating and its band at the end of your row. The
+  Roll's rank is no longer there: beside an unlabelled number it read as the rating's band.
+  On a phone the line under your name in the nav bar is "Rating 1,163" (`AppBar`).
+- **Home**: the band line also says how far the next band is, "Solid · 197 to Strong".
+- **End of a tournament** (`table/RunRecap` → `RatingLine`): the rating now and the run's
+  move, "▲12". The game store notes the rating as the run starts (`RunTally.ratingAtStart`)
+  and the line shows only when the run had a rated decision.
+- **Leaderboard**: "Your Pip Rating" card with your place, band, points to the next band and
+  the ladder; "How it's graded" opens the rating sheet.
+
+- **Other people's ratings** (2026-12-06), under one rule everywhere: only a rating that is
+  on the board (not hidden, not flagged), past provisional, and that its owner shows on their
+  profile.
+  - **At a multiplayer seat**: after the name on the nameplate ("Ben 1,412"), beside
+    Host / Here in the room's lobby, and with its band in the player's sheet. The room server
+    reads it as somebody sits down or comes back (`rooms/src/rating.ts`) and it travels on the
+    seat (`SeatView.rating`); the account id still never leaves the server. Left off the
+    plate at a crowded phone table and under the dealer button on a phone.
+  - **In the friends list**: at the end of a friend's row with its band. `my_friends()`
+    returns it (`20261206120000_friend_ratings.sql`).
+
+### The share card (2026-12-06)
+
+The leaderboard's "Your Pip Rating" card has a **Share** button, and so does
+the rating sheet on Home (without your place, which the sheet does not load).
+It opens a
+square picture of the rating: your face and name, the number, your band in a
+pill (or "Provisional"), the six-band ladder with where you stand, your place on
+the board if you have one, and `playpip.io`.
+
+- Drawn on a canvas in the browser by `lib/rating/shareCard.ts`; the dialog is
+  `components/rating/ShareRating.tsx`. Nothing is uploaded.
+- **Share** hands the picture and one line of text to the system's share sheet
+  where the browser can share a file. Where it cannot, the button is **Save
+  picture**. **Copy text** copies the line ("My Pip Rating is 1,403 (Solid).
+  playpip.io").
+- A provisional rating says "provisional" and never names a band.
+- Events: `rating-share-opened`, `rating-shared`.
+
+## At the table
+
+Your rating is in your own panel at every live table, solo and multiplayer, under the stack:
+"Rating 1,412" (`rating/TableRating`, Will 2026-12-03: "see their rating update per hand like
+you can on chess.com when you do puzzles"). When a hand moves it, the number counts to its new
+value and the move sits beside it for six seconds, green "▲2" or red "▼14".
+
+- It watches the rating in the profile store and nothing else. A solo hand is rated on the
+  device as it finishes, so the move lands with the result. A room hand is rated by the server,
+  so its move lands when the number is read back, about three seconds after the hand finishes.
+  A slow-game hand that finished while you were away moves it just after you open the table.
+- A hand with no rated decision, or one that rounds to no change, shows no move.
+- Nothing is shown before the first rated decision, in the review, in lessons or in a build
+  without `NEXT_PUBLIC_RATING`.
 
 ## The scale, v2
 

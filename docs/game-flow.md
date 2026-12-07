@@ -330,5 +330,5 @@ record made mostly short-handed reads looser than the same player six-handed.
 
 `SeatStats` keeps the older every-street counters too (`raises`, `calls`,
 `betsFaced`, `foldsToBet`): the player's own play-style chart and report read
-those. Stats saved before v33 have the new counters at zero, so their reads after
+those. Stats saved before v36 have the new counters at zero, so their reads after
 the flop appear once they have been watched again.

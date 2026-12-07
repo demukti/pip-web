@@ -122,10 +122,58 @@ const definers = [
   ...all.matchAll(/create (?:or replace )?function public\.(\w+)\s*\(([^)]*)\)([\s\S]*?)\$\$/gi),
 ].filter(([, , , body]) => /security definer/i.test(body))
 
+/**
+ * The security definer functions that take arguments, and why each cannot reach
+ * a row the caller has no part in. Recorded here, as the test below asks.
+ *
+ * The friends functions (20261122180000_social.sql) all take the caller from
+ * `auth.uid()`, never from an argument. Their arguments name the *other*
+ * person, or what the caller is saying about them, and every row they write or
+ * delete has the caller in it: the caller's own profile, a friendship the
+ * caller is half of, a block or report the caller makes, a notification the
+ * caller sends or owns. The `social_*` helpers do take ids, and are revoked
+ * from every client role, so only the functions above them can call them.
+ */
+const DEFINERS_WITH_ARGUMENTS: Record<string, string> = {
+  save_player_profile: 'writes only the caller’s own profile',
+  refresh_player_card: 'updates only the caller’s own profile',
+  search_players: 'reads only public fields, leaving out blocks and the unsearchable',
+  get_player: 'reads only public fields, null across a block',
+  request_friend: 'writes a friendship the caller is half of',
+  answer_friend: 'changes only a request made to the caller',
+  remove_friend: 'deletes only a friendship the caller is half of',
+  block_player: 'writes a block the caller makes; deletes only rows between the two',
+  unblock_player: 'deletes only a block the caller made',
+  report_player: 'writes a report the caller makes',
+  invite_friends: 'notifies only the caller’s friends, as the caller',
+  read_notifications: 'marks only the caller’s own notifications',
+  ensure_player_profile: 'makes only the caller’s own profile, and only if they have none',
+  pip_free_handle: 'helper, revoked from every client role',
+  pip_badges: 'helper, revoked from every client role',
+  handles_for: 'reads only public handles and badges, leaving out blocks and flags',
+  set_member_badge: 'updates only the caller’s own profile',
+  // The profile background (20261206150000_profile_backdrop.sql, docs/social.md).
+  set_profile_backdrop: 'updates only the caller’s own profile, by social_me()',
+  // The flair after a name (20261206180000_profile_flair.sql).
+  set_profile_flair: 'updates only the caller’s own profile, by social_me()',
+  social_blocked: 'helper, revoked from every client role',
+  social_target: 'helper, revoked from every client role',
+  social_notify: 'helper, revoked from every client role',
+  social_relation: 'helper, revoked from every client role',
+  // Game history (20261127120000_games.sql, docs/games.md).
+  games_put: 'helper, revoked from every client role',
+  games_visible: 'helper, revoked from every client role',
+  save_game: 'writes only the caller’s own games, solo kinds only',
+  record_room_hands: 'the room server’s, granted to the service role alone',
+  player_games: 'reads a player’s games only where they show them, null across a block',
+  get_game: 'reads one game only where its owner shows them, null across a block',
+}
+
 test('a security definer function takes no arguments', (t) => {
   t.true(definers.length >= 1, 'delete_own_account() has gone missing')
 
   for (const [, name, args] of definers) {
+    if (DEFINERS_WITH_ARGUMENTS[name]) continue
     t.is(
       args.trim(),
       '',
@@ -163,6 +211,8 @@ const ANON_GRANTS = [
   // The CMO's weekly export reads the account total with the publishable key,
   // so CI holds no database credential (cto#101, pip-web#169).
   'grant execute on function public.user_count() to anon, authenticated;',
+  // The same export reads the live lifetime total (cmo#175).
+  'grant execute on function public.lifetime_count() to anon, authenticated;',
 ]
 
 test('nothing else in the schema is granted to anon', (t) => {
@@ -188,4 +238,18 @@ test('user_count is the total and nothing else', (t) => {
   t.truthy(body, 'user_count() is no longer a stable, no-argument function returning bigint')
   t.is(body?.[1].trim(), 'select count(*) from auth.users;')
   t.regex(all, /revoke execute on function public\.user_count\(\) from public;/i)
+})
+
+test('lifetime_count is the live lifetime total and nothing else', (t) => {
+  // Same shape as user_count, over memberships: a column or a filter argument
+  // turns it into a buyer list or a purchase-timing oracle.
+  const body = all.match(
+    /create (?:or replace )?function public\.lifetime_count\(\)\s*returns bigint\s*language sql\s*stable\s*security definer\s*set search_path = ''\s*as \$\$([\s\S]*?)\$\$/i,
+  )
+  t.truthy(body, 'lifetime_count() is no longer a stable, no-argument function returning bigint')
+  t.is(
+    body?.[1].trim(),
+    "select count(*) from public.memberships where lifetime and status = 'active';",
+  )
+  t.regex(all, /revoke execute on function public\.lifetime_count\(\) from public;/i)
 })

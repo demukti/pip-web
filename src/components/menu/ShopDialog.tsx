@@ -18,10 +18,10 @@
 // members' shelf is its own tab. Nothing in this room has ever been payable in
 // cash.
 
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
-import { Check, Flame, Lock, Play, XIcon } from 'lucide-react'
+import { Bookmark, Check, Flame, Lock, Play, XIcon } from 'lucide-react'
 import {
   Dialog,
   DialogClose,
@@ -42,6 +42,8 @@ import { characterById } from '@/config/cast'
 import { SHOP_BACKS, cardBackById, type CardBackDesign } from '@/config/cardBacks'
 import { avatarRingById, dealerButtonById, soundPackById, type SoundPack } from '@/config/cosmetics'
 import { venueById } from '@/config/venues'
+import { backdropByOwnedId } from '@/config/backdrops'
+import { Flair } from '@/components/Flair'
 import {
   DECK_FACES,
   SHOP_ITEMS,
@@ -56,6 +58,10 @@ import {
 } from '@/config/shop'
 import type { Card } from '@/lib/poker/cards'
 import { useMoney } from '@/lib/useMoney'
+import { track } from '@/lib/analytics'
+import { markShopSeen } from '@/lib/shopWant'
+import { loanDaysLeft, ownedNow } from '@/lib/loans'
+import { dailyDateKey } from '@/lib/daily'
 import { sound, type Cue } from '@/lib/sound'
 import { cn } from '@/lib/utils'
 
@@ -85,6 +91,8 @@ const SHELVES: readonly { id: ShelfId; label: string; items: readonly ShopItem[]
   { id: 'ring', label: 'Rings', items: openShelf('ring') },
   { id: 'button', label: 'Buttons', items: openShelf('button') },
   { id: 'sound', label: 'Sound', items: openShelf('sound') },
+  { id: 'flair', label: 'Flairs', items: openShelf('flair') },
+  { id: 'backdrop', label: 'Backgrounds', items: openShelf('backdrop') },
   { id: 'souvenir', label: 'Souvenirs', items: SOUVENIRS.filter((s) => !earned(s)) },
   { id: 'members', label: 'Members', items: SHOP_ITEMS.filter((item) => item.membersOnly) },
   {
@@ -118,9 +126,12 @@ const SPRING = { type: 'spring', stiffness: 380, damping: 28 } as const
 export function ShopDialog({
   open,
   onOpenChange,
+  item,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Open on this item's shelf with it selected (the Home card). */
+  item?: string
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -129,7 +140,7 @@ export function ShopDialog({
         showCloseButton={false}
       >
         {/* Mounted only while open, so each visit starts on the card backs. */}
-        {open && <Shop />}
+        {open && <Shop initial={item} />}
       </DialogContent>
     </Dialog>
   )
@@ -143,11 +154,12 @@ function useEquipped() {
     (item.kind === 'finish' && profile.tableFinish === item.id) ||
     (item.kind === 'back' && profile.cardBack === item.id) ||
     (item.kind === 'ring' && profile.avatarRing === item.id) ||
+    (item.kind === 'flair' && profile.flair === item.id) ||
     (item.kind === 'button' && profile.dealerButton === item.id) ||
     (item.kind === 'sound' && profile.soundPack === item.id)
 }
 
-function Shop() {
+function Shop({ initial }: { initial?: string }) {
   const money = useMoney()
   const profile = useProfile()
   const member = useEntitlement()
@@ -162,22 +174,34 @@ function Shop() {
 
   const ctx = useMemo(
     () => ({
-      owned: new Set(profile.owned),
+      // What is on loan counts as owned while the loan runs (lib/loans).
+      owned: new Set(ownedNow(profile.owned, profile.loans, dailyDateKey())),
       member,
       wonVenues: new Set(
         Object.keys(profile.venueRecords).filter((id) => profile.venueRecords[id].won > 0),
       ),
       roll: profile.roll,
     }),
-    [profile.owned, profile.venueRecords, profile.roll, member],
+    [profile.owned, profile.loans, profile.venueRecords, profile.roll, member],
   )
 
-  const [shelfId, setShelfId] = useState<ShelfId>('back')
+  // A visit: counted, and everything this Roll covers has now been seen
+  // (lib/shopWant), so Home stops saying what came into reach.
+  useEffect(() => {
+    track('shop-open')
+    markShopSeen(useProfile.getState().roll)
+  }, [])
+
+  // Opened on an item (the Home card): its shelf, with it selected.
+  const from = initial ? SHELVES.find((s) => s.items.some((i) => i.id === initial)) : undefined
+  const [shelfId, setShelfId] = useState<ShelfId>(from?.id ?? 'back')
   const shelf = SHELVES.find((s) => s.id === shelfId) ?? SHELVES[0]
 
   // What each shelf has selected, remembered while the shop is open. A shelf
   // you have not touched opens on the thing you are wearing from it.
-  const [picked, setPicked] = useState<Partial<Record<ShelfId, string>>>({})
+  const [picked, setPicked] = useState<Partial<Record<ShelfId, string>>>(
+    from && initial ? { [from.id]: initial } : {},
+  )
   const item =
     shelf.items.find((i) => i.id === picked[shelfId]) ??
     shelf.items.find(isEquipped) ??
@@ -269,6 +293,7 @@ function Shop() {
                 item={entry}
                 status={shopStatus(entry, ctx)}
                 equipped={isEquipped(entry)}
+                saving={profile.savingFor === entry.id}
                 selected={entry.id === item.id}
                 onSelect={() => select(entry)}
               />
@@ -286,7 +311,7 @@ function Shop() {
 }
 
 /** Plays the phrase in `pack`, then puts the player's own pack back. */
-function playPhrase(pack: SoundPack, equipped: string) {
+export function playPhrase(pack: SoundPack, equipped: string) {
   for (const { cue, at } of SOUND_PHRASE) {
     setTimeout(() => {
       sound.setPack(pack)
@@ -302,12 +327,15 @@ function Tile({
   item,
   status,
   equipped,
+  saving,
   selected,
   onSelect,
 }: {
   item: ShopItem
   status: ShopStatus
   equipped: boolean
+  /** The one item being saved for: it wears a bookmark. */
+  saving: boolean
   selected: boolean
   onSelect: () => void
 }) {
@@ -325,6 +353,12 @@ function Tile({
         selected ? 'bg-foreground/[0.08] ring-2 ring-foreground/80' : 'hover:bg-foreground/[0.07]',
       )}
     >
+      {saving && status === 'short' && (
+        <Bookmark
+          aria-label="Saving for this"
+          className="absolute top-1.5 right-1.5 size-3.5 fill-primary text-primary"
+        />
+      )}
       <span className={cn('flex h-16 items-center justify-center', locked && 'opacity-60')}>
         <ShopItemArt item={item} />
       </span>
@@ -344,6 +378,8 @@ function TileStatus({
   equipped: boolean
 }) {
   const money = useMoney()
+  const loans = useProfile((s) => s.loans)
+  const owned = useProfile((s) => s.owned)
   const base = 'flex h-4 items-center gap-1 text-2xs tabular-nums'
   if (status === 'usable') {
     if (equipped) {
@@ -353,14 +389,22 @@ function TileStatus({
         </span>
       )
     }
+    // A taster, to somebody who does not have it some other way.
+    const left = loanDaysLeft(loans, item.id, dailyDateKey())
     const label =
-      item.kind === 'souvenir'
-        ? 'On your shelf'
-        : item.price > 0
-          ? 'Owned'
-          : item.membersOnly
-            ? 'Included'
-            : 'Free'
+      left > 0 && !owned.includes(item.id)
+        ? left === 1
+          ? 'Last day'
+          : `${left} days left`
+        : item.kind === 'souvenir'
+          ? 'On your shelf'
+          : item.kind === 'backdrop'
+            ? 'Yours'
+            : item.price > 0
+              ? 'Owned'
+              : item.membersOnly
+                ? 'Included'
+                : 'Free'
     return <span className={cn(base, 'text-muted-foreground')}>{label}</span>
   }
   if (status === 'streak') {
@@ -396,8 +440,8 @@ function TileStatus({
   )
 }
 
-/** The small picture on a tile — also the daily reward's picture of a streak item. */
-function ShopItemArt({ item }: { item: ShopItem }) {
+/** The small picture on a tile — also Home's picture of the item being saved for. */
+export function ShopItemArt({ item }: { item: ShopItem }) {
   const avatar = useProfile((s) => s.avatar)
   switch (item.kind) {
     case 'back':
@@ -425,15 +469,26 @@ function ShopItemArt({ item }: { item: ShopItem }) {
       return <SoundBars pack={soundPackById(item.id)} className="h-9 gap-1" bar="w-1.5" />
     case 'souvenir':
       return <AwardChip award={souvenirAward(item)} earned size={48} />
+    case 'flair':
+      return <Flair id={item.id} size={40} />
+    case 'backdrop':
+      return (
+        <img
+          src={backdropByOwnedId(item.id)?.src}
+          alt=""
+          loading="lazy"
+          className="h-14 w-[5.25rem] rounded-lg object-cover"
+        />
+      )
   }
 }
 
 // --- the preview ----------------------------------------------------------------
 
-const FALLBACK_AVATAR: AvatarSpec = { seed: 'pip', backgroundColor: 'b6e3f4' }
+export const FALLBACK_AVATAR: AvatarSpec = { seed: 'pip', backgroundColor: 'b6e3f4' }
 
 /** A finish's swatch as cloth, lit from above — the way `TableFelt` lays it. */
-function clothOf(swatch: string | undefined, accent = '#7a7a7a'): string {
+export function clothOf(swatch: string | undefined, accent = '#7a7a7a'): string {
   const cloth = swatch
     ? `color-mix(in oklab, ${swatch} 66%, var(--color-table-shade))`
     : `color-mix(in oklab, ${accent} 20%, var(--color-table-cloth))`
@@ -552,6 +607,46 @@ function StageArt({ item }: { item: ShopItem }) {
       )
     case 'sound':
       return <SoundStage item={item} />
+    case 'flair':
+      // Your name, wearing it, the way it reads everywhere else.
+      return (
+        <div className="flex flex-col items-center gap-3">
+          {/* A phone's stage is short: the name wearing it is the preview there. */}
+          <span className="hidden sm:block">
+            <Flair id={item.id} size={88} className="drop-shadow-2xl" />
+          </span>
+          <p className="flex max-w-[16rem] items-center gap-2 rounded-full bg-background/70 py-1.5 pr-3.5 pl-1.5 text-base font-semibold backdrop-blur">
+            <PlayerAvatar spec={avatar} size={56} className="size-7" />
+            <span className="truncate">{profile.name}</span>
+            <Flair id={item.id} size={18} />
+          </p>
+        </div>
+      )
+    case 'backdrop':
+      // The top of your profile, wearing it.
+      return (
+        <div className="w-[min(17rem,82%)] overflow-hidden rounded-2xl border border-white/10 bg-card shadow-2xl shadow-black/50">
+          <div className="relative h-14 sm:h-28 md:h-36">
+            <img
+              src={backdropByOwnedId(item.id)?.src}
+              alt=""
+              className="absolute inset-0 size-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/20 to-card" />
+          </div>
+          <div className="relative -mt-7 flex flex-col items-center pb-3 md:-mt-9 md:pb-4">
+            <PlayerAvatar
+              spec={avatar}
+              size={128}
+              ring={avatarRingById(profile.avatarRing)}
+              className="size-12 ring-4 ring-card md:size-16"
+            />
+            <p className="mt-1 hidden max-w-[90%] truncate text-sm font-semibold sm:block">
+              {profile.name}
+            </p>
+          </div>
+        </div>
+      )
     case 'souvenir':
       return (
         <motion.div
@@ -635,6 +730,7 @@ function Action({
     if (item.kind === 'face') profile.setDeckFace(on ? item.id : 'classic')
     if (item.kind === 'finish') profile.setTableFinish(on ? item.id : null)
     if (item.kind === 'ring') profile.setAvatarRing(on ? item.id : null)
+    if (item.kind === 'flair') profile.setFlair(on ? item.id : null)
     if (item.kind === 'back' && on) profile.setCardBack(item.id)
     if (item.kind === 'button' && on) profile.setDealerButton(item.id)
     if (item.kind === 'sound' && on) {
@@ -658,10 +754,22 @@ function Action({
         </button>
       )
     }
+    if (item.kind === 'backdrop') {
+      // Chosen on the profile itself, where it is seen (social/BackdropDialog).
+      return (
+        <p className={inert}>
+          <Check className="size-4" /> Yours. Choose it on your profile.
+        </p>
+      )
+    }
     if (equipped) {
       // Only the categories with a "nothing" can be taken off; a card back,
       // a dealer button and a sound pack are always something.
-      const removable = item.kind === 'face' || item.kind === 'finish' || item.kind === 'ring'
+      const removable =
+        item.kind === 'face' ||
+        item.kind === 'finish' ||
+        item.kind === 'ring' ||
+        item.kind === 'flair'
       return removable ? (
         <button
           type="button"
@@ -721,9 +829,45 @@ function Action({
   }
 
   if (status === 'short') {
+    const short = item.price - profile.roll
+    if (profile.savingFor === item.id) {
+      // The bar is the button's own fill: how much of the price the Roll covers.
+      return (
+        <div className={cn(inert, 'relative overflow-hidden px-4 text-foreground')}>
+          <span
+            aria-hidden
+            className="absolute inset-y-0 left-0 bg-primary/25"
+            style={{ width: `${Math.min(100, (profile.roll / item.price) * 100)}%` }}
+          />
+          <span className="relative flex min-w-0 flex-1 items-center gap-2">
+            <Bookmark className="size-4 shrink-0 fill-primary text-primary" />
+            <span className="truncate tabular-nums">Saving · {money(short)} to go</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              sound.play('tap')
+              profile.setSavingFor(null)
+            }}
+            className="relative shrink-0 rounded-full px-3 py-1 text-sm font-medium text-muted-foreground transition hover:bg-foreground/10 hover:text-foreground"
+          >
+            Stop
+          </button>
+        </div>
+      )
+    }
     return (
-      <button type="button" disabled className={inert}>
-        {money(item.price)} · {money(item.price - profile.roll)} short
+      <button
+        type="button"
+        onClick={() => {
+          sound.play('tap')
+          profile.setSavingFor(item.id)
+          track('shop-save')
+        }}
+        className={quiet}
+      >
+        <Bookmark className="size-4 shrink-0" />
+        <span className="truncate tabular-nums">Save up for this · {money(short)} to go</span>
       </button>
     )
   }
@@ -743,8 +887,9 @@ function Action({
         if (timer.current) clearTimeout(timer.current)
         sound.play('call')
         profile.buyItem(item.id, item.price)
+        track('shop-buy')
         // Bought things go straight on. A souvenir goes on the shelf.
-        if (item.kind !== 'souvenir') equip(true)
+        if (item.kind !== 'souvenir' && item.kind !== 'backdrop') equip(true)
       }}
       className={cn(primary, confirming && 'bg-foreground text-background hover:bg-foreground/90')}
     >
@@ -785,7 +930,7 @@ export function DealerDisc({
  * Five bars whose heights follow the pack's own pitch and loudness, so the
  * packs look as different as they sound. They bounce when the pack plays.
  */
-function SoundBars({
+export function SoundBars({
   pack,
   className,
   bar,
@@ -816,7 +961,7 @@ function SoundBars({
 }
 
 /** The four suits as a given deck face draws them. */
-function SuitRow({ face, className }: { face: string; className?: string }) {
+export function SuitRow({ face, className }: { face: string; className?: string }) {
   const fourColour = face === 'face-fourcolor'
   const weight =
     face === 'face-contrast' ? 'font-black' : face === 'face-minimal' ? 'font-light' : undefined

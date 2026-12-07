@@ -37,12 +37,15 @@ table ever sees another player's Roll or rank.
 |---|---|---|
 | Who pays | **Only the host.** Friends join free with an account. | 2026-10-11 |
 | Free room | **One live private room a UTC week (Monday to Sunday) for any account**, counted on the room server (`freeRoom.ts`). Was one a day from 2026-10-23: a weekly poker night was the main reason to host as a member, and one a day gave it away. | 2026-11-18 |
-| Free quick match and slow game | **One quick match a day, and one hosted slow game open at a time**, for any account. | 2026-10-25 |
+| Free slow game | **One hosted slow game open at a time**, for any account. (One quick match a day too, until quick match went.) | 2026-10-25 |
+| Open tables | **Quick match is gone from the site; a host can open their table to anyone instead.** It sits on the open tables list until it is dealt or full, and anybody signed in joins free. It counts as the host's room like any other. No camera or voice at an open table (`mediaAllowed`). Quick match never had enough people in the queue at once. The matchmaker still runs on the server for a cached page. | 2026-11-23 |
+| Table pushes | **A table opened to anyone is announced** when it goes on the list: to the host's friends under their Friends switch (at most one an hour), and to everybody who switched **Open tables** on in Settings (off by default; at most one every three hours). Never in quiet hours, never to anybody the host blocked or who blocked the host. `nudges.ts` `tablePushAllowed`, `openTables.ts` `tableAudience`. | 2026-11-23 |
+| Challenges | **Challenging a friend is the hub's own form** (`/game/multiplayer?with=<handle>`): two seats, friends with the code, that friend invited. Same rules as any room. | 2026-11-23 |
 | Free tables | **A room or slow game hosted without the membership has at most 4 seats and no camera or voice.** Members host up to 8, with both. Decided when the room opens (`freeHost`); rooms opened before the rule keep what they had. | 2026-11-02 |
 | Empty tables | **A live table nobody has open stops dealing** at the next hand and closes after ten minutes (`EMPTY_HOLD_MS`) unless somebody comes back. Slow games are exempt. | 2026-10-25 |
 | Format | **Sit-and-go**, at ladder venue stakes. | 2026-10-11 |
 | Chips | **The Roll**, and nobody sees anybody else's Roll or rank. | 2026-10-06 |
-| Bots | **Quick match fills with AI strangers** (tagged "AI") after about 30 seconds. **A host may add the cast to a private room.** | 2026-10-11 |
+| Bots | **A host may add the cast to a live room**, an open table included. (Quick match filled with AI strangers after about 30 seconds.) | 2026-10-11 |
 | Where | **A separate Worker**, so the Pages deploy is untouched. | 2026-10-11 |
 | Menu | **A fifth tile** under "Other ways to play", first in the row and full width on a phone. | 2026-10-11 |
 
@@ -57,8 +60,13 @@ games. The plan and Will's rulings are `cto/drafts/build-slow-play.md`.
   membership, as with any room. Ten open slow games at most per player.
 - **The clock** (`src/lib/multiplayer/slow.ts`, `slowDeadline`) counts only time outside the
   mover's **quiet hours**, in their own timezone, with DST handled. Being offline changes
-  nothing. Running out checks or folds; two in a row sit you out (moved for at once) until you
-  next open the game.
+  nothing. Running out checks or folds so the hand goes on; **nobody plays for anybody** (Will,
+  2026-11-29). Miss two moves in a row (four on the 1h clock, `slowMissesAllowed`) and you are
+  out after that hand, as under the `out` leaving rule: chips gone, placed below everybody still
+  playing, and your seat says Left. Only a move of your own clears the count (one set ahead
+  counts); opening the game does not. Every turn before that gets the whole clock. When the next
+  miss would be the last, the push, the email line, the mini table and the table's "Your move"
+  say so (`lastChance`).
 - **Pre-actions** (`setPre`): Check/Fold, Check or Call *n*, set while somebody else is to act and
   made 350 ms after the turn reaches you, if they still stand. A call lapses when the bet
   changes; all of them lapse at the end of the street. Live rooms have them too. Nobody else is
@@ -73,7 +81,10 @@ games. The plan and Will's rulings are `cto/drafts/build-slow-play.md`.
   move first. They come from **`Player`**, a third Durable Object, one per account
   (`rooms/src/player.ts`). After every change a slow room sends each player their own `SlowCard`,
   built from `viewFor`, so it only holds what they may see. `GET /slow` reads it.
-- **Leaving:** Back keeps your seat. **Leave this game** (in Table rules) stands you up.
+- **Leaving:** Back keeps your seat. **Leave this game** (the door in the bar)
+  is for good, whatever the room's leaving rule: before the deal it frees the seat; once dealt you
+  are folded through the hand and out at the next deal, as under `out`, and can only come back to
+  watch. The game is off your Home at once (`quit`; the room stops indexing you).
 
 ### Notifications
 
@@ -87,8 +98,8 @@ The rules are `src/lib/multiplayer/notices.ts`; `Player` keeps the prefs, device
 - **Nothing in quiet hours** (it waits for them to end), and nothing while the table is open.
 - A finished game is a push, never an email.
 - **Settings → Notifications:** Push notifications (the main switch; turning it on asks this
-  device and registers it), and under it Slow games, Leaderboard and Streak; then Slow game
-  emails and Quiet hours (default 23:00–08:00). The main switch and the three under it are the
+  device and registers it), and under it Friends, Slow games, Leaderboard and Streak; then Slow
+  game emails and Quiet hours (default 23:00–08:00). The main switch and the four under it are the
   account's, so they apply to every device.
 - **Asked once, on the first visit to the lobby** (`menu/LobbyPush`, Will 2026-11-09): the app puts
   up the system's question straight away; a browser gets Pip's card (`PushPrompt`) because it may
@@ -99,7 +110,11 @@ The rules are `src/lib/multiplayer/notices.ts`; `Player` keeps the prefs, device
 - **Deleting the account** clears it all first: `POST /notify/forget` empties the player's index
   (devices, switches, quiet hours, slow games list) while the session still works there
   (`lib/sync/deleteAccount.ts`). If the delete then fails, the switches are put back. `/privacy`
-  says so under Notifications.
+  says so under Notifications. An account deleted by hand (an email request) never calls it, so
+  the index asks Supabase once a day, whenever it wakes, whether its account still exists, and
+  forgets everything on a plain "no such user" (`lib/multiplayer/accountGone.ts`). One with a
+  device wakes daily for the streak check, so its phones stop hearing within a day; one with no
+  device and no game left never wakes, and its switches and quiet hours stay until it does.
 
 ### Pushes that are not about a game
 
@@ -116,6 +131,12 @@ switch and quiet hours.
   profile's `state.streak` with the service role. Played yesterday and not today: "Your 6-day
   streak ends in 4 hours". Missed yesterday after 2 or more days: "Your streak ended at 6 days",
   once. Opens `/game`. Accounts with a device from before this start on their next lobby visit.
+- **Friends** (2026-11-22). Every inbox notification (a friend request, a request accepted, a
+  challenge, a table invite) also queues a `social` `push_outbox` row (migration
+  `20261122180000_social.sql`), drained the same way into `POST /nudge/social` (`socialPush`).
+  Under the Friends switch. Sent straight away outside quiet hours; in them, a live challenge or
+  invite is dropped (the table is gone by morning) and the rest are held (up to 10) and sent
+  when the quiet hours end.
 
 Secrets on the Worker: `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (`node scripts/vapid-keys.mjs`;
 rotating them unsubscribes every browser), `RESEND_API_KEY`, and optionally `NOTIFY_SECRET`.
@@ -175,16 +196,22 @@ The engine is imported unchanged. What runs on the server is what is in the publ
     `GET /free-room` is the old form, kept for a cached page.
   - `GET /rooms/:code` returns a peek for the join screen.
   - `GET /rooms/:code/ws` is a table's socket.
-  - `GET /queue/:venueId/ws` is a stake's queue.
+  - `GET /open` is the open tables list for the signed-in player (`lobby.ts`, below).
+  - `GET /queue/:venueId/ws` is a stake's queue. The site stopped using it on 2026-11-23.
   - `GET /hands` is the hands-played count the landing page shows (its function reads it
     server-side and caches it for five minutes). `POST /hands` is the game reporting its hands
     against the cast, ten at a time, anonymously: capped at 20 a report, one report a minute
     per address.
+  - `GET /rooms-opened` is private rooms opened each UTC week (keyed by its Monday), split
+    `member` / `free`. Totals only, nothing per player.
 - **`room.ts`, the `PokerRoom` Durable Object** (one per code):
   - it holds the `RoomState` in SQLite storage and runs the reducer;
   - it sends each socket its own view;
   - it relays WebRTC signalling and camera/mic state, in private rooms and slow games a member
-    opened (`mediaAllowed()`: `hosted()` and not `freeHost`), never at quick match.
+    opened (`mediaAllowed()`: `hosted()`, not `freeHost`, not `listed`), never at quick match
+    or an open table;
+  - a `listed` room tells the `Lobby` object what it looks like after every change while it
+    waits for the deal with a chair free, and drops off once it doesn't (`openTableOf`).
   - `index.ts` tells `/init` whether the host is a member (`freeHost: !member`, from the same
     `isMember` the free-room-a-day check uses); the reducer caps a free host's seats at
     `FREE_ROOM_SEATS` in `createRoom` and `configure`.
@@ -205,6 +232,12 @@ The engine is imported unchanged. What runs on the server is what is in the publ
   existed, partly estimated; the comment says how). A room adds each hand it deals, by how many
   people were really playing it: a person who has left, or has run out of time twice in a row,
   does not count, so a table everybody walked away from (it deals on by itself) adds nothing.
+- **`lobby.ts`, the `Lobby` Durable Object** (one, named `all`): the open tables list. Rooms
+  `put` and `drop` themselves; `list` filters out tables whose host removed or blocked the
+  viewer, ages off any past its idle clock, and sorts live before slow, busiest, then newest
+  (`src/lib/multiplayer/openTables.ts`, tested in `tests/openTables.test.ts`). Account ids
+  never leave it. A table's first `put` is announced to its audience (above); who switched
+  Open tables on is kept here as `s:<account>`, set from `POST /notify/prefs`.
 - **`auth.ts`:**
   - `identify(token)` asks Supabase `/auth/v1/user`, once per socket;
   - `isMember` reads `memberships` with the service role and decides with the same
@@ -276,11 +309,12 @@ only the service role reads or writes them. Read reports in the Supabase table e
 
 | Path | What it is |
 |---|---|
-| `/game/multiplayer` (`MultiplayerHub`) | Open a room, type a code, quick match. Everybody can see it; quick match, slow games and a second room in a day ask for the membership. |
+| `/game/multiplayer` (`MultiplayerHub`) | The open tables, a code, and **Open a table**: who can join (anyone, or friends with the code), friends to invite, and the rules. `?with=<handle>` opens it as a challenge. Everybody can see it; a second room in a week, or a second slow game, asks for the membership. |
 | `/game/room?code=…` (`RoomScreen`) | The code is in the query string because the site is a static export. Sitting down is a tap (`JoinGate`). A host or a matched player is seated straight from the hub. |
 | `RoomLobby` | The felt with the chairs filling, and the code on the cloth. |
 | `RoomTable` | The live table's own parts, turned so you sit at the near rail. |
-| `store/room.ts`, `store/queue.ts` | Sockets, reconnect with backoff, and the ledger. |
+| `store/room.ts` | Sockets, reconnect with backoff, and the ledger. |
+| `OpenTables` | The open tables list on the hub, asked again every 15 s while the page is in front. |
 
 ## Local development
 

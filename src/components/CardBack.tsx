@@ -1,5 +1,6 @@
 'use client'
 
+import { useId } from 'react'
 import { SIZES, type CardSize } from './PlayingCard'
 import { isMemberBack, type CardBackDesign, type CardPattern } from '@/config/cardBacks'
 import { cn } from '@/lib/utils'
@@ -38,7 +39,10 @@ export function CardBack({
       className={cn(
         s.w,
         s.h,
-        'relative overflow-hidden rounded-xl',
+        // The face-up card's own corner for this size, so a small back is not
+        // rounder than the card it turns into.
+        s.r,
+        'relative overflow-hidden',
         // Match the face-up card shadow so flipped and visible cards sit alike.
         'shadow-sm shadow-black/10 dark:shadow-lg dark:shadow-black/40',
         className,
@@ -70,13 +74,15 @@ export function CardBack({
 function Foil() {
   return (
     <>
-      {/* the keyline, inset so it reads as the card's own edge */}
+      {/* The keyline, inset so it reads as the card's own edge. It takes the
+          card's corner radius: callers round small cards less than `rounded-xl`,
+          and a keyline with its own radius drew an oval inside a square card. */}
       <span
-        className="pointer-events-none absolute inset-0 rounded-xl"
-        style={{ boxShadow: 'inset 0 0 0 1px rgba(246,234,180,0.55)' }}
+        className="pointer-events-none absolute inset-0 rounded-[inherit]"
+        style={{ boxShadow: 'inset 0 0 0 1px rgba(246,234,180,0.4)' }}
       />
       {/* the sweep — twice the card's width, travelling across and out */}
-      <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
+      <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
         <span
           className="foil-sweep absolute -inset-y-8 -left-full w-full"
           style={{
@@ -103,8 +109,11 @@ const TILE: Record<CardPattern, [number, number]> = {
 }
 
 function PatternOverlay({ pattern, dark }: { pattern: CardPattern; dark: boolean }) {
+  // Its own id per card. A shared one resolves to the first pattern in the
+  // document, and if that card is hidden (`display: none`) every other card
+  // with the same design draws no pattern at all.
+  const id = `cb-${useId()}`
   if (pattern === 'solid') return null
-  const id = `cb-${pattern}-${dark ? 'd' : 'l'}`
   const [tw, th] = TILE[pattern]
   return (
     <svg

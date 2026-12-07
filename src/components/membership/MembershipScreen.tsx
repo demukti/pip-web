@@ -75,6 +75,7 @@ import {
   PAYING_LINES,
   type Plan,
   PlanPicker,
+  plansIn,
   Till,
   useTillPrice,
 } from '@/components/membership/Join'
@@ -96,9 +97,9 @@ const ART: Record<string, { art: string; accent: string; category?: boolean }> =
   'side-tables': { art: 'redeye', accent: '#E06D8C' },
   rooms: { art: 'deepstack-750', accent: '#B5835A' },
   omaha: { art: 'bigpot', accent: '#5B7FC7' },
-  shortdeck: { art: 'chopshop', accent: '#D95F43' },
-  hilo: { art: 'vault', accent: '#4FB477' },
-  draw: { art: 'allnighter', accent: '#8F6FE8' },
+  shortdeck: { art: 'shortdeck-1000', accent: '#D95F43' },
+  hilo: { art: 'hilo-2000', accent: '#4FB477' },
+  draw: { art: 'draw-1000', accent: '#8F6FE8' },
   blackjack: { art: 'casino', accent: '#C9873D' },
   'custom-tables': { art: 'custom', accent: '#8A8F98', category: true },
 }
@@ -171,7 +172,11 @@ export function MembershipScreen() {
   // in the player's own App Store currency, and there is no currency picker:
   // the store decides. Everywhere else it is the website's price in the picked
   // currency, exactly as before.
-  const storeSells = useInApp() && appSupports('purchase')
+  const app = useInApp()
+  const storeSells = app && appSupports('purchase')
+  // Held here rather than in the plans box, so the lifetime panel below the
+  // hero can pick lifetime in it.
+  const [plan, setPlan] = useState<Plan>(OPENING_PLAN)
   const price = useTillPrice({
     ...MEMBERSHIP_PRICES[currency],
     format: (minor) => formatPrice(minor, currency),
@@ -197,6 +202,8 @@ export function MembershipScreen() {
             price={price}
             currency={currency}
             onCurrency={storeSells ? undefined : setCurrency}
+            plan={plan}
+            onPlan={setPlan}
           />
         </Hero>
 
@@ -263,7 +270,7 @@ function Hero({ multiplayer, children }: { multiplayer: boolean; children: React
         aria-hidden
         className="pointer-events-none absolute left-1/4 top-0 -z-10 size-[44rem] -translate-x-1/2 -translate-y-1/3 rounded-full bg-[radial-gradient(circle,color-mix(in_oklch,var(--color-pip)_20%,transparent),transparent_65%)] blur-2xl"
       />
-      <div className="mx-auto grid w-full max-w-6xl items-center gap-8 px-4 pb-6 pt-8 md:grid-cols-[1fr_minmax(0,28rem)] md:gap-12 md:px-10 md:pb-12 md:pt-16">
+      <div className="mx-auto grid w-full max-w-6xl items-start gap-8 px-4 pb-6 pt-8 md:grid-cols-[1fr_minmax(0,28rem)] md:gap-12 md:px-10 md:pb-12 md:pt-16">
         {/* CSS rather than Framer, so the headline is in the static HTML at
             full opacity and does not wait for hydration (globals.css). */}
         <div
@@ -431,18 +438,21 @@ function Mark({ value, member }: { value: string | boolean; member: boolean }) {
 }
 
 function Compare({ price }: { price: ShownPrice }) {
-  const rows = comparisonRows()
-  // The two plan columns are fixed in rem, so a big text size leaves the
-  // thing being compared no width at all. Under 20rem across (a phone at 125%
-  // and up) each row puts the thing on its own line over the two marks.
+  const all = comparisonRows()
+  // What everybody gets is one line above the table, not rows of two ticks.
+  const shared = all.filter((row) => row.free === true && row.member === true)
+  const rows = all.filter((row) => !(row.free === true && row.member === true))
+  // Under 36rem across (any phone) each row puts the thing on its own line over
+  // the two answers, which sit under Free and Member; three columns there left
+  // the thing a word wide (Will, 2026-11-22).
   const cols =
-    'grid grid-cols-2 items-center gap-x-3 gap-y-1.5 @[20rem]:grid-cols-[minmax(0,1fr)_6.5rem_7rem] @[20rem]:gap-y-3 @[42rem]:grid-cols-[minmax(0,1fr)_11rem_11rem]'
-  const thing = 'col-span-2 @[20rem]:col-span-1'
+    'grid grid-cols-2 items-center gap-x-3 gap-y-1 @[36rem]:grid-cols-[minmax(0,1fr)_9rem_9rem] @[36rem]:gap-y-3 @[48rem]:grid-cols-[minmax(0,1fr)_11rem_11rem]'
+  const thing = 'col-span-2 font-medium @[36rem]:col-span-1 @[36rem]:font-normal'
   return (
     <Reveal>
       <div className="@container overflow-hidden rounded-3xl border border-foreground/10 bg-foreground/[0.03]">
         <div className={cn(cols, 'border-b border-foreground/[0.07] px-4 py-4 md:px-6')}>
-          <span className="hidden @[20rem]:block" />
+          <span className="hidden @[36rem]:block" />
           <span className="text-sm font-semibold">Free</span>
           <span className="flex flex-col text-sm font-semibold">
             <span className="flex items-center gap-1.5">
@@ -454,6 +464,18 @@ function Compare({ price }: { price: ShownPrice }) {
             </span>
           </span>
         </div>
+        {shared.length > 0 && (
+          <p className="flex gap-2.5 border-b border-foreground/[0.07] px-4 py-3 text-sm text-muted-foreground md:px-6">
+            <Check className="mt-0.5 size-4 shrink-0 text-pip" strokeWidth={3} />
+            <span>
+              <span className="font-medium text-foreground">Free for everyone:</span>{' '}
+              {shared
+                .map((row) => row.thing.charAt(0).toLowerCase() + row.thing.slice(1))
+                .join(', ')}
+              .
+            </span>
+          </p>
+        )}
         <ul className="divide-y divide-foreground/[0.07]">
           {rows.map((row) => (
             <li
@@ -533,13 +555,16 @@ function Plans({
   price,
   currency,
   onCurrency,
+  plan,
+  onPlan: setPlan,
 }: {
   price: ShownPrice
   currency: CurrencyCode
   /** Absent in the store app, where the store picks the currency. */
   onCurrency?: (next: CurrencyCode) => void
+  plan: Plan
+  onPlan: (next: Plan) => void
 }) {
-  const [plan, setPlan] = useState<Plan>(OPENING_PLAN)
   // In the store app it is paid and cancelled through the store, so the notes
   // about Stripe's checkout and cancelling from Settings don't apply.
   const app = useInApp()
@@ -552,15 +577,17 @@ function Plans({
           <CurrencyPicker currency={currency} onCurrency={onCurrency} />
         </div>
       )}
-      <PlanPicker price={price} plan={plan} onPlan={setPlan} />
+      <PlanPicker price={price} plan={plan} onPlan={setPlan} note={false} />
       <Till plan={plan} price={price} currency={currency} className="mt-3" />
 
       <ul className="mt-4 grid gap-y-2 border-t border-foreground/[0.07] px-1 pt-4 text-sm text-muted-foreground">
+        {/* The picked plan's note, then how it is paid, and nothing else
+            (Will, 2026-11-22: "too much to look at"; the note moved down here
+            from between the plans and the button). The free report and the
+            daily free game are answered under Questions. */}
         {[
-          ...PAYING_LINES[app ? 'app' : 'web'],
-          'You need a free Pip account to join. You never need one to play.',
-          FREE_REPORT_COPY.offer,
-          DAILY_FREE_GAME,
+          plansIn(price, { perMonthFirst: !app })[plan].note,
+          ...(plan === 'lifetime' ? PAYING_LINES.lifetime : PAYING_LINES[app ? 'app' : 'web']),
         ].map((line) => (
           <li key={line} className="flex gap-2.5">
             <Check className="mt-0.5 size-4 shrink-0 text-pip" />
@@ -679,7 +706,7 @@ function Questions({ coming }: { coming: MembershipFeature[] }) {
             </p>
             <p>
               Camera and mic are only ever on in a room a member opened for their friends, never at
-              a quick-match table.
+              an open table.
             </p>
           </Question>
         )}
@@ -687,9 +714,9 @@ function Questions({ coming }: { coming: MembershipFeature[] }) {
           <Question q="Can I host without a membership?">
             <p>
               Yes, a little. Anyone with a free Pip account can open one private room a week, up to
-              four seats and without camera or voice, play one quick match a day, and host one slow
-              game at a time. The membership opens as many of each as you like, up to eight seats,
-              with camera and voice.
+              four seats and without camera or voice, and host one slow game at a time. Joining any
+              table, an open one included, is free. The membership opens as many of each as you
+              like, up to eight seats, with camera and voice.
             </p>
           </Question>
         )}

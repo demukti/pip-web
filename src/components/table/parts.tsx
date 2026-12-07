@@ -18,6 +18,7 @@
 import { createContext, useContext, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
+import { TableRating } from '@/components/rating/TableRating'
 import { DealtCard, PlayingCard, type CardSize } from '@/components/PlayingCard'
 import type { CardBackDesign } from '@/config/cardBacks'
 import { MysteryCard } from './MysteryCard'
@@ -275,13 +276,16 @@ export function HeroCards({
   const mysteryHidden = !!hand.mystery && hero.hole.length === 1
   const fan = (i: number) =>
     fanned && !discarding && (i === 0 ? '-rotate-3' : 'translate-y-1 rotate-2')
+  // The wrapper stays when you fold; only the hover and press go. Dropping it
+  // changed the element in the card's place, so React mounted the card afresh
+  // and it played its deal animation a second time on every fold.
   const lift = (node: React.ReactNode, key: string) =>
-    tactile && !folded ? (
+    tactile ? (
       <motion.div
         key={key}
         className="relative"
-        whileHover={{ y: -8, zIndex: 1 }}
-        whileTap={{ scale: 0.97 }}
+        whileHover={folded ? undefined : { y: -8, zIndex: 1 }}
+        whileTap={folded ? undefined : { scale: 0.97 }}
         transition={{ type: 'spring', stiffness: 420, damping: 26 }}
       >
         {node}
@@ -406,6 +410,7 @@ export function HeroPanel({
   result = null,
   corners,
   face,
+  rating,
 }: {
   hero: Player
   avatar: AvatarSpec
@@ -437,6 +442,8 @@ export function HeroPanel({
   corners?: { left?: React.ReactNode; right?: React.ReactNode; bottomLeft?: React.ReactNode }
   /** Drawn in place of your avatar: your own camera, at a multiplayer table. */
   face?: React.ReactNode
+  /** The live tables only: your Pip Rating, moving as hands are rated (rating/TableRating). */
+  rating?: boolean
 }) {
   const money = useMoney()
   const label = useHandLabel(hero, hand)
@@ -498,6 +505,7 @@ export function HeroPanel({
                   {formatWinPct(equity)} {oddsLabel}
                 </span>
               )}
+              {rating && <TableRating />}
             </motion.div>
           ) : (
             <motion.div

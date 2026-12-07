@@ -8,6 +8,7 @@
 import { buildPushPayload, type PushSubscription } from '@block65/webcrypto-web-push'
 import { timeLeft, opponents, type SlowCard } from '@/lib/multiplayer/slowCard'
 import { deviceId, type PushDevice } from '@/lib/multiplayer/notices'
+import { accountIsGone } from '@/lib/multiplayer/accountGone'
 import type { Env } from './env'
 
 export interface PushMessage {
@@ -112,6 +113,19 @@ export async function emailOf(env: Env, userId: string): Promise<string | null> 
   return typeof user.email === 'string' ? user.email : null
 }
 
+/**
+ * Whether the account was deleted, asked with the service role. False unless
+ * Supabase says plainly there is no such user (`lib/multiplayer/accountGone`).
+ */
+export async function accountGone(env: Env, userId: string): Promise<boolean> {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return false
+  const res = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+    headers: serviceHeaders(env.SUPABASE_SERVICE_ROLE_KEY),
+  }).catch(() => null)
+  if (!res) return false
+  return accountIsGone(res.status, await res.json().catch(() => null))
+}
+
 /** A legacy service-role JWT goes as a bearer too; a `sb_secret_` key only as the apikey. */
 export function serviceHeaders(key: string): Record<string, string> {
   return key.startsWith('eyJ') ? { apikey: key, Authorization: `Bearer ${key}` } : { apikey: key }
@@ -143,7 +157,7 @@ export function turnEmail(
   const subject =
     games.length === 1 ? `Your move vs ${opponents(first)}` : `Your move in ${games.length} games`
   const lines = games.map((g) => ({
-    text: `${opponents(g)} · ${g.dueAt !== null ? `${timeLeft(g.dueAt - now)} left` : 'your move'}`,
+    text: `${opponents(g)} · ${g.dueAt !== null ? `${timeLeft(g.dueAt - now)} left` : 'your move'}${g.lastChance ? ". Miss it and you're out" : ''}`,
     url: `${SITE}${gameUrl(g.code)}`,
   }))
   const button = { label: games.length === 1 ? 'Make your move' : 'Open Pip', url: lines[0].url }

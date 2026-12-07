@@ -22,7 +22,10 @@ import {
   reviewableVenue,
   type Venue,
 } from '@/config/venues'
+import { ratingOf } from '@/lib/rating'
+import { ratingEnabled } from '@/lib/rating/local'
 import { rateHand } from '@/lib/rating/rate'
+import { queueGameUpload } from '@/lib/games/upload'
 import { ratedDecisionsOf } from '@/lib/rating/hand'
 import { detectAwards, type AwardDef } from '@/lib/awards'
 import { challengerFor, isChallengeTable } from '@/lib/challenge'
@@ -34,13 +37,7 @@ import {
   type SeatStats,
   subtractSeatStats,
 } from '@/lib/reads'
-import {
-  heroDecision,
-  readFrom,
-  scoreDecisions,
-  type HandRead,
-  type HeroDecision,
-} from '@/lib/coach'
+import { heroDecision, readFrom, scoreDecisions, type HandRead } from '@/lib/coach'
 import { gradeDecision, isGraded, type GradedDecision } from '@/lib/review/grade'
 import {
   appendReviewHand,
@@ -75,7 +72,7 @@ import { decideDiscard } from '@/lib/poker/ai/draw'
 import { tableAi } from '@/lib/poker/ai/tableAi'
 import { estimateEquity } from '@/lib/poker/equity'
 import { heroEquity } from '@/lib/poker/heroEquity'
-import { mulberry32, type Card } from '@/lib/poker/cards'
+import { mulberry32 } from '@/lib/poker/cards'
 import { cryptoRng } from '@/lib/cryptoRng'
 import {
   dailyAiRng as dailyAiRngFor,
@@ -88,6 +85,7 @@ import {
 } from '@/lib/daily'
 import { formatChips } from '@/lib/useMoney'
 import { countHand } from '@/lib/handTally'
+import { noteHandThisWeek } from '@/lib/lastWeek'
 import { notePlayedThisWeek } from '@/lib/returning'
 import { useProfile } from './profile'
 
@@ -118,122 +116,10 @@ export interface SeatMeta {
 export type GameStatus = 'idle' | 'playing' | 'handover' | 'busted' | 'won' | 'watching' | 'scored'
 
 // --- hand history ------------------------------------------------------------
-// A lightweight timeline of the previous hand, recorded as it plays so the
-// player can review "wait, what just happened?" between hands.
+// The record types live in lib/handRecord, for the room server's sake.
 
-export interface HandActionEvent {
-  kind: 'action'
-  playerId: string
-  playerName: string
-  type: Action['type']
-  /** Chips: the call size, or the total a bet/raise was to. */
-  amount?: number
-  /**
-   * What the hero could see as they made this call. The hero's actions only,
-   * and only while the hand is live. Feeds the post-hand read (see lib/coach).
-   *
-   * Recorded here rather than worked out afterwards on purpose: the pot at a
-   * given moment can be rebuilt from the event list, but only by replaying
-   * blinds and per-street totals, and that arithmetic would go wrong silently.
-   * Taken from the live `HandState`, it cannot. It is also the guardrail: the
-   * snapshot holds what was on screen, so a read built from it cannot reach
-   * for a card the player never saw.
-   *
-   * Not carried by the `/hand` permalink wire format, so a decoded hand has
-   * none of these and gets no read. That is the intended behaviour.
-   */
-  decision?: HeroDecision
-  /**
-   * The pot, and every stack, immediately after this action.
-   *
-   * Recorded rather than rebuilt for the same reason `decision` is: the pot at
-   * a given moment *can* be derived by replaying blinds and per-street totals
-   * out of the event list, and that arithmetic goes quietly wrong. Taken off
-   * the live `HandState` it cannot, and the review can draw the table exactly
-   * as it stood at any step instead of approximately.
-   *
-   * Optional because a hand recorded before the review shipped has neither,
-   * and a plain (v1) `/hand` permalink does not carry them. A review link (v2,
-   * lib/handLink) does, which is what lets it open on the felt.
-   */
-  pot?: number
-  stacks?: Record<string, number>
-  /** Chips in front of each player this betting round, after this action. */
-  committed?: Record<string, number>
-}
-
-export interface HandBoardEvent {
-  kind: 'board'
-  /** "Flop" | "Turn" | "River" | "Runout" (all-in deal-outs). */
-  label: string
-  cards: Card[]
-}
-
-export type HandEvent = HandActionEvent | HandBoardEvent
-
-export interface HandRecord {
-  handNo: number
-  smallBlind: number
-  bigBlind: number
-  events: HandEvent[]
-  community: Card[]
-  /** Hole cards known at the end: the hero's always, everyone live at showdown. */
-  reveals: { playerId: string; playerName: string; cards: Card[]; handName?: string }[]
-  /**
-   * Who was at the table, in seat order, with the avatar each of them wore.
-   *
-   * So the review can draw the hand as the table drew it. Optional: a hand
-   * recorded before the review shipped has none, and nor does one decoded
-   * from a plain (v1) `/hand` link.
-   */
-  seats?: { id: string; name: string; avatar: AvatarSpec }[]
-  /**
-   * **Every** hand that was dealt, including the ones that folded and were
-   * never shown.
-   *
-   * Separate from `reveals`, which is what the table actually turned over. This
-   * is for the review, where the hand is over, the result is recorded, and
-   * nothing anybody learns can be played — the same argument that lets a busted
-   * player watch a tournament out. A shared hand is a public review of that one
-   * hand, so a v2 `/hand` link carries these too; a plain v1 link does not.
-   */
-  hole?: { playerId: string; cards: Card[] }[]
-  /**
-   * A Mystery Card hand: before the river each hand was one card its owner
-   * could see, so the review draws it that way (`handStateAt`) and grades
-   * nothing it could not have known.
-   */
-  mystery?: boolean
-  /** Who had the button. Optional for the same reason `seats` is. */
-  buttonId?: string
-  /** The table as the cards landed: stacks and blinds before anybody acted. */
-  start?: { stacks: Record<string, number>; committed: Record<string, number>; pot: number }
-  summary: string
-  /**
-   * What the hand did to the hero's stack — chips won less chips put in.
-   *
-   * Recorded rather than derived, for the same reason `HeroDecision` is: it can
-   * be rebuilt by walking the events and the pots, and that arithmetic goes
-   * quietly wrong. Taken as the difference between the stack the hero sat down
-   * with this hand and the one they have now, it cannot.
-   *
-   * Optional because a hand decoded from a `/hand` permalink has none: the wire
-   * format predates it and does not carry it (see lib/handLink).
-   */
-  heroDelta?: number
-  /**
-   * Chips each player was paid at the end, by id, including a bet nobody
-   * matched coming back. Recorded off the result rather than worked out from
-   * the cards, so a hand history written from this record (lib/handHistory)
-   * says who won what without evaluating anything a second time.
-   *
-   * Optional: a hand recorded before the export shipped has none, and nor does
-   * one decoded from a `/hand` link.
-   */
-  payouts?: Record<string, number>
-  /** When the hand finished (ms). Optional for the same reason. */
-  at?: number
-}
+export type { HandActionEvent, HandBoardEvent, HandEvent, HandRecord } from '@/lib/handRecord'
+import type { HandEvent, HandRecord } from '@/lib/handRecord'
 
 const HUMAN_ID = 'hero'
 /**
@@ -525,17 +411,33 @@ export interface RunTally {
   bigPotKos: string[]
   /** peakRoll as the run started, so "a new best" is a claim about the run. */
   peakAtStart: number
+  /**
+   * The Pip Rating and its decision count as the run started, for the recap's
+   * rating line. Optional: a snapshot from an older build has none, and its
+   * recap simply has no rating line.
+   */
+  ratingAtStart?: { rating: number; decisions: number }
 }
 
-const emptyRunTally = (peakAtStart: number): RunTally => ({
+const emptyRunTally = (peakAtStart: number): RunTally => {
+  const { core } = useProfile.getState().rating
+  return {
+    bounty: 0,
+    biggestPot: 0,
+    bigPotHand: null,
+    bigPotKos: [],
+    peakAtStart,
+    ratingAtStart: { rating: ratingOf(core), decisions: core.decisions },
+  }
+}
+
+let runTally: RunTally = {
   bounty: 0,
   biggestPot: 0,
   bigPotHand: null,
   bigPotKos: [],
-  peakAtStart,
-})
-
-let runTally: RunTally = emptyRunTally(0)
+  peakAtStart: 0,
+}
 
 /** What the bots have seen everyone do at this table, which they play off. */
 let tableReads: TableMemory = createTableMemory()
@@ -772,6 +674,8 @@ export const useGame = create<GameState>((set, get) => {
     trackOnce('first-hand')
     // And whether this device played last week too (lib/returning). Once a week.
     notePlayedThisWeek()
+    // Last week's hands and days, for the line on Home (lib/lastWeek). Not a table being watched.
+    if (get().status !== 'watching') noteHandThisWeek()
     currentEvents = []
     // The table as the cards land, before anybody has acted: stacks after the
     // blinds, and the blinds themselves sitting in front. The review's first
@@ -906,7 +810,11 @@ export const useGame = create<GameState>((set, get) => {
     const reviewed = appendReviewHand(record, priced)
     // The career table behind the report. Same rule: written at reviewed tables
     // only, for everybody, and the screen that reads it is the gated one.
-    if (reviewed) useProfile.getState().recordReviewHand(reviewed)
+    if (reviewed) {
+      useProfile.getState().recordReviewHand(reviewed)
+      // Up to your games on the account, if there is one (lib/games/upload).
+      queueGameUpload()
+    }
     // The Pip Rating (docs/rating.md): the same graded calls and folds, at every
     // Hold'em table. Decisions, not results: nothing here reads who won.
     if (ratedVenue(venue)) rateHand(ratedDecisionsOf(record, graded))
@@ -1048,6 +956,7 @@ export const useGame = create<GameState>((set, get) => {
       }
       buzz('bust')
       endReviewSession({ kind: 'busted', place, seats: seats.length })
+      queueGameUpload(true)
       set({
         seats: nextSeats,
         hand,
@@ -1075,6 +984,7 @@ export const useGame = create<GameState>((set, get) => {
       const newAwards = grantEarnedAwards(hand, venue, heroWon, true, knockedOut, eliminatedCount)
       buzz('finish')
       endReviewSession({ kind: 'won', seats: seats.length })
+      queueGameUpload(true)
       set({
         seats: nextSeats,
         hand,
@@ -1269,22 +1179,32 @@ export const useGame = create<GameState>((set, get) => {
   function makeRecap(venue: Venue, place: number, bestFinishBefore: number | null): Recap {
     const profile = useProfile.getState() // re-read: the prize has just landed
     const runStats = seatStatsLive[HUMAN_ID] ?? emptySeatStats()
-    return buildRecap({
-      venueName: venue.name,
-      place,
-      seats: venue.seats,
-      hands: get().handIndex,
-      rollDelta: prizeFor(venue, place) + runTally.bounty - venue.buyIn,
-      runStats,
-      lifetimeBefore: subtractSeatStats(profile.tendencies, runStats),
-      lifetimeAfter: profile.tendencies,
-      biggestPot: runTally.biggestPot,
-      bigPotHand: runTally.bigPotHand,
-      bigPotKos: runTally.bigPotKos,
-      newPeak: profile.peakRoll > runTally.peakAtStart,
-      peakRoll: profile.peakRoll,
-      bestFinishBefore,
-    })
+    // The rating line: only when this run had a rated decision in it.
+    const start = runTally.ratingAtStart
+    const core = profile.rating.core
+    const rating =
+      ratingEnabled() && start && core.decisions > start.decisions
+        ? { from: start.rating, to: ratingOf(core) }
+        : undefined
+    return {
+      rating,
+      ...buildRecap({
+        venueName: venue.name,
+        place,
+        seats: venue.seats,
+        hands: get().handIndex,
+        rollDelta: prizeFor(venue, place) + runTally.bounty - venue.buyIn,
+        runStats,
+        lifetimeBefore: subtractSeatStats(profile.tendencies, runStats),
+        lifetimeAfter: profile.tendencies,
+        biggestPot: runTally.biggestPot,
+        bigPotHand: runTally.bigPotHand,
+        bigPotKos: runTally.bigPotKos,
+        newPeak: profile.peakRoll > runTally.peakAtStart,
+        peakRoll: profile.peakRoll,
+        bestFinishBefore,
+      }),
+    }
   }
 
   /** Detect + persist chips earned on this hand; returns them for the UI. */
@@ -1463,6 +1383,8 @@ export const useGame = create<GameState>((set, get) => {
       // Open the session the review will read, or throw away the last one: a
       // table that is not reviewed must not leave the previous table's session
       // sitting there looking like it belongs to this one.
+      // Whatever the last session still owed the account goes before it is replaced.
+      queueGameUpload(true)
       if (reviewableVenue(venue)) startReviewSession(venue)
       else clearReview()
       dealHand(seats[0].id)
@@ -1640,6 +1562,7 @@ export const useGame = create<GameState>((set, get) => {
           kind: 'stood-up',
           rollDelta: cashOutValue(leaving, stack) - invested,
         })
+        queueGameUpload(true)
       }
       set({
         venue: null,

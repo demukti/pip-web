@@ -9,6 +9,7 @@
 // behind them, what they last did, and a ring that travels round whoever is to
 // act. Like everything in ./parts it reads no store: what it shows is handed in.
 
+import { Flair } from '@/components/Flair'
 import { useContext } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CardBack } from '@/components/CardBack'
@@ -41,6 +42,9 @@ export function FeltSeat({
   face,
   held,
   tag,
+  rating,
+  flair,
+  status,
 }: {
   player: Player
   name: string
@@ -64,6 +68,11 @@ export function FeltSeat({
    * is the board.
    */
   actionBeside?: boolean
+  /**
+   * A word about the person, not the hand: Away, Asleep, Left. On the plate,
+   * because over the face is where their last move pops on.
+   */
+  status?: string
   /** Which half of the table the seat is on: its cards tuck toward the middle. */
   side: 'left' | 'right' | 'top'
   onSelect: () => void
@@ -79,6 +88,15 @@ export function FeltSeat({
   held?: number
   /** A small label beside the name: "AI" on a multiplayer seat played by the computer. */
   tag?: string
+  /**
+   * Their Pip Rating, after the name on the plate: a person at a multiplayer
+   * table whose rating may be shown (docs/rating.md). Dropped at a crowded
+   * phone table, and on a phone under the dealer button, where the plate has no
+   * room; their sheet still has it.
+   */
+  rating?: number
+  /** The flair after their name (config/flairs). Dropped where the rating is. */
+  flair?: string | null
 }) {
   const money = useMoney()
   const button = useContext(TableStyleContext).button
@@ -261,13 +279,21 @@ export function FeltSeat({
       >
         <span
           className={cn(
-            'max-w-[6.5rem] truncate leading-tight text-muted-foreground',
-            compact ? 'text-3xs' : 'text-xs',
+            'flex items-baseline gap-1 leading-tight text-muted-foreground',
+            compact ? 'max-w-[6.5rem] text-3xs' : 'max-w-[8rem] text-xs',
           )}
         >
-          {name}
+          <span className="truncate">{name}</span>
+          {!crowded && !(compact && isDealer) && (
+            <Flair id={flair} size={compact ? 10 : 13} className="self-center" />
+          )}
+          {rating !== undefined && !crowded && !(compact && isDealer) && (
+            <span className="shrink-0 font-medium tabular-nums text-foreground/80">
+              {rating.toLocaleString('en-GB')}
+            </span>
+          )}
           {tag && (
-            <span className="ml-1 rounded-sm bg-foreground/10 px-1 text-[0.5rem] font-semibold uppercase tracking-wider text-muted-foreground/90">
+            <span className="shrink-0 rounded-sm bg-foreground/10 px-1 text-[0.5rem] font-semibold uppercase tracking-wider text-muted-foreground/90">
               {tag}
             </span>
           )}
@@ -284,6 +310,11 @@ export function FeltSeat({
               ? 'All in'
               : money(player.stack)}
         </span>
+        {status && (
+          <span className="text-3xs font-medium uppercase leading-tight tracking-wider text-muted-foreground">
+            {status}
+          </span>
+        )}
       </div>
     </div>
   )

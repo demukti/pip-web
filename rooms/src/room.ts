@@ -57,6 +57,11 @@ import { MAX_SLOW_GAMES, type Quiet } from '@/lib/multiplayer/slow'
 import { identify } from './auth'
 import { saveBlock, saveReport } from './safety'
 import { countRoomHands } from './tally'
+import { recordRoomHand } from './games'
+import { seatCard } from './rating'
+import { handJustFinished } from '@/lib/multiplayer/games'
+import { lobbyStub } from './lobby'
+import { openTableOf } from '@/lib/multiplayer/openTables'
 import { roomBucket } from '@/lib/handCount'
 import { cryptoRng } from '@/lib/cryptoRng'
 import { json, playerStub, type Env } from './env'
@@ -79,6 +84,8 @@ export interface InitBody {
   hostBlocks?: string[]
   /** Opened without the membership: at most four seats, and no camera or voice. */
   freeHost?: boolean
+  /** On the open tables list, for anybody to join. */
+  listed?: boolean
 }
 
 /** Messages a socket may send in a burst before it is told to slow down. */
@@ -130,7 +137,12 @@ export class PokerRoom extends DurableObject<Env> {
         this.ctx.waitUntil(countRoomHands(this.env, bucket, next.handIndex - before.handIndex))
       }
     }
+    // A hand just finished: into everybody's games, and their rating's inbox.
+    if (handJustFinished(before ?? null, next)) {
+      this.ctx.waitUntil(recordRoomHand(this.env, next, Date.now()))
+    }
     if (next.kind === 'slow') await this.index(next, leaving)
+    if (next.listed) this.ctx.waitUntil(this.list(before ?? null, next))
     if (next.phase === 'closed') {
       for (const ws of this.ctx.getWebSockets()) ws.close(4004, 'closed')
       await this.ctx.storage.deleteAll()
@@ -139,6 +151,24 @@ export class PokerRoom extends DurableObject<Env> {
     await this.ctx.storage.put('room', next)
     if (next.dueAt !== null) await this.ctx.storage.setAlarm(next.dueAt)
     else await this.ctx.storage.deleteAlarm()
+  }
+
+  /**
+   * Keep the open tables list up to date: this table as it looks now while it
+   * waits for the deal with a chair free, off the list once it does not.
+   * Best effort — the list ages a forgotten table off on its own.
+   */
+  private async list(before: RoomState | null, next: RoomState): Promise<void> {
+    const entry = openTableOf(next)
+    if (!entry && before && !openTableOf(before)) return
+    try {
+      await lobbyStub(this.env).fetch(entry ? 'https://lobby/put' : 'https://lobby/drop', {
+        method: 'POST',
+        body: JSON.stringify(entry ?? { code: next.code }),
+      })
+    } catch (e) {
+      console.error('open tables not updated', { code: next.code, error: String(e) })
+    }
   }
 
   /**
@@ -156,7 +186,14 @@ export class PokerRoom extends DurableObject<Env> {
         .map((ws) => (ws.deserializeAttachment() as Attachment).userId)
         .filter(Boolean),
     )
-    const seated = room.phase === 'closed' ? [] : room.players.map((p) => p.userId).filter(Boolean)
+    // Somebody who left on purpose is done with it: off their Home now, not when the hand ends.
+    const seated =
+      room.phase === 'closed'
+        ? []
+        : room.players
+            .filter((p) => !p.quit)
+            .map((p) => p.userId)
+            .filter(Boolean)
     const before = (await this.ctx.storage.get<string[]>('indexed')) ?? []
     const gone = before.filter((u) => !seated.includes(u))
     const send = (userId: string, body: unknown) =>
@@ -215,6 +252,7 @@ export class PokerRoom extends DurableObject<Env> {
         reserved: body.reserved,
         hostBlocks: body.hostBlocks,
         freeHost: body.freeHost,
+        listed: body.listed,
         now: Date.now(),
       })
       if (body.settings && body.host) {
@@ -380,6 +418,8 @@ export class PokerRoom extends DurableObject<Env> {
       if (msg.t !== 'hello') return
       const userId = await identify(msg.token, this.env)
       if (!userId) return this.fail(ws, 'auth', true)
+      // Their Pip Rating and flair for the seat, asked before the room is read again.
+      const { rating, flair } = await seatCard(this.env, userId)
       // Read again after the await: another message can have been handled
       // while Supabase answered, and joining the copy from before it would
       // write that message's change away.
@@ -398,7 +438,15 @@ export class PokerRoom extends DurableObject<Env> {
       }
       const result = join(
         current,
-        { userId, name: msg.name, avatar: msg.avatar, ring: msg.ring, ...(quiet ? { quiet } : {}) },
+        {
+          userId,
+          name: msg.name,
+          avatar: msg.avatar,
+          ring: msg.ring,
+          rating,
+          flair,
+          ...(quiet ? { quiet } : {}),
+        },
         Date.now(),
         cryptoRng,
       )

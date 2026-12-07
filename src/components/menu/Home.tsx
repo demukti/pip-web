@@ -7,7 +7,6 @@ import { motion } from 'framer-motion'
 import { BookOpen, Pencil, Play, Store, Target } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
-import { CountUp } from '@/components/CountUp'
 import { PageShell } from '@/components/PageShell'
 import { AccountOffer } from '@/components/settings/AccountOffer'
 import { GettingStarted } from '@/components/menu/GettingStarted'
@@ -17,8 +16,8 @@ import { FreeReportCard } from './FreeReportCard'
 import { ProfileDialog } from '@/components/profile/ProfileDialog'
 import { hasPlaceholderName } from '@/lib/newPlayer'
 import { useProfile } from '@/store/profile'
-import type { RollPoint } from '@/store/profile'
 import { ShopDialog } from './ShopDialog'
+import { ShopWant } from './ShopWant'
 import { ChallengeCard } from './ChallengeCard'
 import { CategoryCard } from './CategoryCard'
 import { LadderStrip } from './LadderStrip'
@@ -26,7 +25,7 @@ import { NextUpCard } from './NextUpCard'
 import { ResumeTableCard } from './ResumeTableCard'
 import { QuickPlayCard } from './QuickPlayCard'
 import { YourGames } from './YourGames'
-import { RollSparkline } from './RollSparkline'
+import { HomeNumber } from './HomeNumber'
 import { SIDE_SHELF, RING_TABLES, THE_DAILY, tablePagePath, venueById } from '@/config/venues'
 import { CUSTOM_VENUE_ID, customVenue } from '@/config/customTable'
 import { loadTableSnapshot } from '@/store/game'
@@ -35,8 +34,7 @@ import { liveStreak } from '@/lib/streak'
 import { roomsConfigured } from '@/lib/multiplayer/client'
 import { DailyRewardSlot } from './DailyReward'
 import { LobbyPush } from './LobbyPush'
-import { RatingLine } from '@/components/rating/RatingLine'
-import { StreakBadge } from '@/components/StreakBadge'
+import { LastWeekLine } from './LastWeekLine'
 import { RegularsCard } from './RegularsCard'
 import { nextUp, quickPlay } from '@/lib/nextUp'
 import { challengeOnOffer } from '@/lib/sitDown'
@@ -48,14 +46,14 @@ import { greetingFor } from '@/lib/timeOfDay'
 import { useHydrated } from '@/lib/useHydrated'
 import { useCopied } from '@/lib/useCopied'
 import { sound } from '@/lib/sound'
-import { cn } from '@/lib/utils'
 
 export function Home() {
   const router = useRouter()
-  const { name, roll, avatar, rollHistory, venueRecords, challengeWins, challengesPlayed } =
-    useProfile()
+  const { name, roll, avatar, venueRecords, challengeWins, challengesPlayed } = useProfile()
   const money = useMoney()
   const [shopOpen, setShopOpen] = useState(false)
+  // The item the shop opens on, when the Home card for it was the way in.
+  const [shopItem, setShopItem] = useState<string | undefined>(undefined)
   const [profileOpen, setProfileOpen] = useState(false)
   const gettingStartedDismissed = useProfile((s) => s.gettingStartedDismissed)
 
@@ -96,7 +94,6 @@ export function Home() {
   const hour = hydrated ? new Date().getHours() : 12
   // The player's own colour — worn by the ambient backdrop and the sparkline.
   const accent = avatar ? accentFromSwatch(avatar.backgroundColor) : 'var(--color-pip)'
-  const todayDelta = hydrated ? rollToday(rollHistory, roll) : 0
 
   const go = (href: string) => {
     sound.play('tap')
@@ -105,51 +102,30 @@ export function Home() {
 
   return (
     <PageShell leading="profile">
-      {/* the Roll — compact balance, quietly alive */}
+      {/* The big number: the Pip Rating or the Roll, swapped with a tap
+          (menu/HomeNumber). On a desktop the sidebar already shows who you
+          are, so the bar above is nearly empty and the number moves up. */}
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        className="flex flex-col items-start py-10 text-left"
+        className="flex flex-col items-start py-10 text-left lg:pt-2 lg:pb-8"
       >
-        {/* Three levels and no more (Will, 2026-11-05): the greeting, the Roll
-            with its day, then one quiet row of secondary stats. */}
+        {/* Three levels and no more (Will, 2026-11-05): the greeting, the big
+            number with its day, then one quiet row of secondary stats. */}
         <p className="text-sm text-muted-foreground">
-          {hydrated ? `${greetingFor(hour)}, ${name}` : 'Your Roll'}
+          {hydrated ? `${greetingFor(hour)}, ${name}` : '\u00a0'}
         </p>
-        <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
-          <CountUp
-            value={roll}
-            format={money}
-            className="text-4xl font-semibold tracking-tight tabular-nums md:text-5xl"
-          />
-          <span className="text-lg font-medium text-muted-foreground">chips</span>
-          {hydrated && todayDelta !== 0 && (
-            <span
-              className={cn(
-                'ml-1 text-sm font-medium tabular-nums',
-                todayDelta > 0 ? 'text-emerald-500' : 'text-suit-red',
-              )}
-            >
-              {todayDelta > 0 ? '+' : '−'}
-              {money(Math.abs(todayDelta))} today
-            </span>
-          )}
-        </div>
-        {/* the pulse — faint, unlabelled; the number above does the talking */}
-        {hydrated && rollHistory.length >= 2 && (
-          <RollSparkline
-            points={rollHistory}
-            accent={accent}
-            className="mt-3 h-6 w-full max-w-xs opacity-60"
-          />
-        )}
-        {/* The Pip Rating (docs/rating.md) and the streak, side by side and
-            the same weight: both secondary, both tappable. */}
-        <div className="mt-2 flex flex-wrap items-center gap-x-5">
-          <RatingLine />
-          <StreakBadge />
-        </div>
+        <HomeNumber accent={accent} />
+        {/* Last week's hands and days, for a player who played (lib/lastWeek). */}
+        <LastWeekLine />
         <DailyRewardSlot />
+        {/* The item you are saving for, or one your chips now cover (lib/shopWant). */}
+        <ShopWant
+          onOpen={(id) => {
+            setShopItem(id)
+            setShopOpen(true)
+          }}
+        />
         {/* The one ask for notifications: the system's in the app, a card in a browser. */}
         <LobbyPush />
         {/* A first visit deals you in as "Player" with a random face
@@ -199,15 +175,17 @@ export function Home() {
             nothing on the screen ever said where they were. Now the app answers
             "what do I play" itself, and the ladder is a position rather than a
             door. */}
-        <div className="flex min-h-20 flex-col gap-3 md:min-h-[8.75rem] md:gap-4">
+        <div className="@container flex min-h-20 flex-col gap-3 md:min-h-[8.75rem] md:gap-4">
           {/* Two questions, one row: what is next, and what if you have ten
               minutes. They are different axes — progress and time — which is
               the only reason a second card is allowed up here at all. A third
               would make this a tile grid again, which is the thing the whole
               screen was rearranged to stop being. The quick card is absent
               whenever there is no honest stake for it, and the hero simply
-              takes the width back. */}
-          <div className="flex flex-col gap-3 md:flex-row md:gap-4">
+              takes the width back. Side by side by the room the row has,
+              not the screen: with the sidebar open a laptop left the quick
+              card too narrow to hold its own name. */}
+          <div className="flex flex-col gap-3 md:gap-4 @[52rem]:flex-row">
             {openTable && openVenue ? (
               <div className="min-w-0 flex-1">
                 <ResumeTableCard venue={openVenue} snapshot={openTable} delay={0.05} />
@@ -221,7 +199,7 @@ export function Home() {
               )
             )}
             {hydrated && quick && (
-              <div className="min-w-0 md:w-[38%]">
+              <div className="min-w-0 @[52rem]:w-[38%]">
                 <QuickPlayCard room={quick} delay={0.1} />
               </div>
             )}
@@ -275,7 +253,7 @@ export function Home() {
                   accent="#F0B44C"
                   title="Multiplayer"
                   badge="New"
-                  subtitle="Friends, or quick match"
+                  subtitle="Friends, or an open table"
                   onClick={() => go('/game/multiplayer')}
                   delay={0.1}
                 />
@@ -323,6 +301,7 @@ export function Home() {
               face={pearl && <PlayerAvatar spec={pearl.avatar} size={44} />}
               onClick={() => {
                 sound.play('tap')
+                setShopItem(undefined)
                 setShopOpen(true)
               }}
               delay={0.3}
@@ -333,7 +312,7 @@ export function Home() {
               verb="Open"
               icon={BookOpen}
               face={webb && <PlayerAvatar spec={webb.avatar} size={44} />}
-              href="/learn"
+              href="/game/learn"
               delay={0.34}
             />
             <RoomCard
@@ -351,7 +330,7 @@ export function Home() {
         </div>
       </div>
 
-      <ShopDialog open={shopOpen} onOpenChange={setShopOpen} />
+      <ShopDialog open={shopOpen} onOpenChange={setShopOpen} item={shopItem} />
       <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
     </PageShell>
   )
@@ -429,19 +408,6 @@ function RoomCard({
       )}
     </motion.div>
   )
-}
-
-/** Net change in the Roll since the start of the local day, from the history. */
-function rollToday(history: RollPoint[], roll: number): number {
-  if (history.length === 0) return 0
-  const start = new Date()
-  start.setHours(0, 0, 0, 0)
-  const t0 = start.getTime()
-  for (let i = history.length - 1; i >= 0; i--) {
-    if (history[i].t < t0) return roll - history[i].roll
-  }
-  // No sample from before today — measure from the oldest we have.
-  return roll - history[0].roll
 }
 
 /**

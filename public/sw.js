@@ -104,9 +104,10 @@ function fill() {
 }
 
 // Note: no skipWaiting() here. On an update the new worker parks in "waiting"
-// until the app posts SKIP_WAITING (the user tapping "Reload" — see the message
-// handler below and lib/useServiceWorker). On the very first install there's no
-// active worker to wait behind, so it activates immediately anyway.
+// until the app posts SKIP_WAITING (the player moving to another screen, or
+// tapping "Reload" — see the message handler below and lib/useServiceWorker).
+// On the very first install there's no active worker to wait behind, so it
+// activates immediately anyway.
 //
 // Only the shell has to succeed. The precache is waited for, so "Reload" is
 // offered once the new version is fully on the device, but it can't fail the

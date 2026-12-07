@@ -11,7 +11,8 @@
 // All of it is keyed by the account, so it works the same on every device.
 //
 // And the pushes that are not about a game (`lib/multiplayer/nudges.ts`):
-// somebody passing them on the Pip Rating board, and their streak ending.
+// somebody passing them on the Pip Rating board, their streak ending,
+// friends (requests, challenges, table invites), and open tables.
 // The streak is checked once a day from the synced profile, for as long as
 // they have a device to push to.
 //
@@ -37,14 +38,29 @@ import {
   passedCopy,
   ratingPushAllowed,
   readPlayStreak,
+  readTableNews,
+  socialPush,
   streakCopy,
+  tablePush,
+  tablePushAllowed,
   type PushCopy,
 } from '@/lib/multiplayer/nudges'
 import { noticeCopy, type SlowCard } from '@/lib/multiplayer/slowCard'
 import { MAX_SLOW_GAMES } from '@/lib/multiplayer/slow'
 import { FREE_SLOW_GAMES, freeSpent, utcDay, type FreeLeft } from '@/lib/multiplayer/freeRoom'
 import { json, type Env } from './env'
-import { emailOf, gameUrl, offLink, profileStateOf, pushAll, sendEmail, turnEmail } from './notify'
+import { accountCheckDue } from '@/lib/multiplayer/accountGone'
+import { lobbyStub } from './lobby'
+import {
+  accountGone,
+  emailOf,
+  gameUrl,
+  offLink,
+  profileStateOf,
+  pushAll,
+  sendEmail,
+  turnEmail,
+} from './notify'
 
 /** The daily free tables, and where the day each was last spent is kept. */
 export type FreeDaily = 'room' | 'quick'
@@ -52,6 +68,9 @@ const FREE_KEYS: Record<FreeDaily, string> = { room: 'freeRoomDay', quick: 'free
 
 /** Devices one account may register. The oldest is dropped past this. */
 const MAX_DEVICES = 10
+
+/** Friend pushes held through the quiet hours. The oldest is dropped past this. */
+const MAX_HELD_SOCIAL = 10
 
 /** The pushes that are not about a game, and when each is next due. */
 interface Nudges {
@@ -61,9 +80,19 @@ interface Nudges {
   passed: { copy: PushCopy; at: number } | null
   /** When the last "passed you" went, for the twelve-hour gap. */
   passedLastAt: number | null
+  /** Friend pushes waiting out the quiet hours (never a live table's). Missing before 2026-11-22. */
+  social: { copy: PushCopy; url: string; tag: string; at: number }[]
+  /** When the last open-table push went, a friend's and anybody's. Missing before 2026-11-23. */
+  tableLastAt: { friend: number | null; any: number | null }
 }
 
-const NO_NUDGES: Nudges = { streakAt: null, passed: null, passedLastAt: null }
+const NO_NUDGES: Nudges = {
+  streakAt: null,
+  passed: null,
+  passedLastAt: null,
+  social: [],
+  tableLastAt: { friend: null, any: null },
+}
 
 export class Player extends DurableObject<Env> {
   private async get<T>(key: string, fallback: T): Promise<T> {
@@ -97,6 +126,7 @@ export class Player extends DurableObject<Env> {
       nextDue(Object.values(notices ?? (await this.notices()))),
       n.streakAt,
       n.passed?.at,
+      ...n.social.map((s) => s.at),
     ]
     const at = due.reduce<number | null>(
       (min, t) => (t == null ? min : min === null || t < min ? t : min),
@@ -229,6 +259,52 @@ export class Player extends DurableObject<Env> {
         }
         return json({ ok: true }, 200)
       }
+      case 'POST /nudge/social': {
+        // From the outbox drain (index.ts `scheduled`), never from a client.
+        const push = socialPush(await request.json())
+        const prefs = await this.prefs()
+        const devices = await this.devices()
+        const now = Date.now()
+        if (push && prefs.push && prefs.friends && devices.length > 0) {
+          const at = awake(now, prefs)
+          if (at === now) {
+            await this.ctx.storage.put(
+              'devices',
+              await this.pushTo(devices, push.copy, push.url, push.tag),
+            )
+          } else if (!push.live) {
+            // A live table is gone by morning, so only the rest wait.
+            const n = await this.nudges()
+            const held = n.social.filter((h) => h.tag !== push.tag)
+            await this.ctx.storage.put('nudges', {
+              ...n,
+              social: [...held, { copy: push.copy, url: push.url, tag: push.tag, at }].slice(
+                -MAX_HELD_SOCIAL,
+              ),
+            })
+            await this.arm()
+          }
+        }
+        return json({ ok: true }, 200)
+      }
+      case 'POST /nudge/table': {
+        // From the open tables list (lobby.ts), never from a client.
+        const news = readTableNews(await request.json())
+        const prefs = await this.prefs()
+        const devices = await this.devices()
+        const n = await this.nudges()
+        const now = Date.now()
+        if (news && devices.length > 0 && tablePushAllowed(news, prefs, n.tableLastAt, now)) {
+          const { copy, url, tag } = tablePush(news)
+          await this.ctx.storage.put('devices', await this.pushTo(devices, copy, url, tag))
+          const kind = news.friend && prefs.friends ? 'friend' : 'any'
+          await this.ctx.storage.put('nudges', {
+            ...n,
+            tableLastAt: { ...n.tableLastAt, [kind]: now },
+          })
+        }
+        return json({ ok: true }, 200)
+      }
       case 'POST /devices/remove': {
         const { id } = (await request.json()) as { id?: string }
         await this.ctx.storage.put(
@@ -295,6 +371,11 @@ export class Player extends DurableObject<Env> {
 
   async alarm(): Promise<void> {
     try {
+      if (await this.forgetIfGone()) return
+    } catch (e) {
+      console.error('account check failed', { error: String(e) })
+    }
+    try {
       await this.deliverNudges()
     } catch (e) {
       console.error('nudges failed', { error: String(e) })
@@ -306,15 +387,57 @@ export class Player extends DurableObject<Env> {
     }
   }
 
-  /** The board and the streak, whichever is due. Re-arms through `deliver`. */
+  /**
+   * An account deleted by hand never called `/forget`, so at most once a day a
+   * waking index asks whether its account still exists, and if Supabase says
+   * it does not, forgets everything the way `/forget` does
+   * (`lib/multiplayer/accountGone`). True when it forgot.
+   */
+  private async forgetIfGone(): Promise<boolean> {
+    const now = Date.now()
+    if (!accountCheckDue(await this.get<number | null>('accountCheckedAt', null), now)) return false
+    const userId = await this.get<string>('user', '')
+    if (!userId) return false
+    await this.ctx.storage.put('accountCheckedAt', now)
+    if (!(await accountGone(this.env, userId))) return false
+    // Off the open tables announcements too, as `/notify/forget` does.
+    await lobbyStub(this.env)
+      .fetch('https://lobby/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({ userId, on: false }),
+      })
+      .catch((e: unknown) => console.error('open tables switch not cleared', String(e)))
+    await this.ctx.storage.deleteAlarm()
+    await this.ctx.storage.deleteAll()
+    console.log('account deleted elsewhere: player forgotten')
+    return true
+  }
+
+  /** Pushes to every device, and returns the ones still there. */
+  private async pushTo(
+    devices: PushDevice[],
+    copy: PushCopy,
+    url: string,
+    tag: string,
+  ): Promise<PushDevice[]> {
+    const gone = await pushAll(this.env, devices, { ...copy, url, tag })
+    return gone.length ? devices.filter((d) => !gone.includes(deviceId(d))) : devices
+  }
+
+  /** The board, the streak and held friend pushes, whichever is due. Re-arms through `deliver`. */
   private async deliverNudges(): Promise<void> {
     const now = Date.now()
     const n = await this.nudges()
     const prefs = await this.prefs()
     let devices = await this.devices()
     const send = async (copy: PushCopy, url: string, tag: string) => {
-      const gone = await pushAll(this.env, devices, { ...copy, url, tag })
-      if (gone.length) devices = devices.filter((d) => !gone.includes(deviceId(d)))
+      devices = await this.pushTo(devices, copy, url, tag)
+    }
+
+    const due = n.social.filter((h) => h.at <= now)
+    if (due.length) {
+      n.social = n.social.filter((h) => h.at > now)
+      if (prefs.push && prefs.friends) for (const h of due) await send(h.copy, h.url, h.tag)
     }
 
     if (n.passed && n.passed.at <= now) {

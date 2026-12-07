@@ -7,10 +7,12 @@
 // the cloth where the board will be. Friends arrive into their chairs as they
 // join, cameras on if they like, and the host deals when the table looks right.
 
+import { Flair } from '@/components/Flair'
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, Copy, Plus, Share2, SlidersHorizontal, X } from 'lucide-react'
+import { Check, Copy, LogOut, Plus, Share2, Users, X } from 'lucide-react'
 import { AppBar, AppBarAction } from '@/components/AppBar'
+import { InviteFriendsDialog } from '@/components/social/InviteFriendsDialog'
 import { TableStyleContext } from '@/components/table/parts'
 import { TableFelt, TableRoom } from '@/components/table/surface'
 import { avatarRingById, dealerButtonById } from '@/config/cosmetics'
@@ -27,9 +29,9 @@ import { cn } from '@/lib/utils'
 import { useMedia } from '@/store/media'
 import { useProfile } from '@/store/profile'
 import { useRoom } from '@/store/room'
+import { useSocial } from '@/store/social'
 import { PlayerSheet } from './PlayerSheet'
 import { PushPrompt } from './PushPrompt'
-import { RoomRulesDialog } from './RoomSettings'
 import {
   CameraToggle,
   FaceViewer,
@@ -59,7 +61,6 @@ export function RoomLobby({
   const start = useRoom((s) => s.start)
   const addBots = useRoom((s) => s.addBots)
   const removeBot = useRoom((s) => s.removeBot)
-  const [rulesOpen, setRulesOpen] = useState(false)
   const [sheet, setSheet] = useState<SeatView | null>(null)
   const muted = useMedia((s) => s.muted)
   const hidden = useMedia((s) => s.hidden)
@@ -121,6 +122,10 @@ export function RoomLobby({
     }
   }
 
+  // Friends on Pip get a push and a Join; the link is for everybody else.
+  const hasFriendsList = useSocial((s) => Boolean(s.me))
+  const [inviting, setInviting] = useState(false)
+
   const link = inviteLink(view.code)
   const share = async () => {
     sound.play('tap')
@@ -157,18 +162,22 @@ export function RoomLobby({
           actions={
             <>
               {live && !isMobile && <MediaControls bar />}
-              <AppBarAction
-                label="Table rules"
-                onClick={() => {
-                  sound.play('tap')
-                  setRulesOpen(true)
-                }}
-              >
-                <SlidersHorizontal className="size-4" />
-              </AppBarAction>
+              {slow && onLeaveGame && (
+                <AppBarAction
+                  label="Leave this game"
+                  onClick={() => {
+                    sound.play('tap')
+                    onLeaveGame()
+                  }}
+                >
+                  <LogOut className="size-4" />
+                </AppBarAction>
+              )}
             </>
           }
           account={false}
+          // A phone's bar is short of room; Style is in the sidebar.
+          style={!isMobile}
           // On a phone the bar is full of buttons, and the code is on the felt.
           title={
             isMobile ? undefined : (
@@ -195,7 +204,7 @@ export function RoomLobby({
             style={g.board}
           >
             <span className="text-2xs uppercase tracking-[0.25em] text-muted-foreground">
-              {codeCopied ? 'Copied' : 'Room code'}
+              {codeCopied ? 'Copied' : view.listed ? 'Open table' : 'Room code'}
             </span>
             <motion.button
               whileTap={{ scale: 0.96 }}
@@ -205,24 +214,37 @@ export function RoomLobby({
             >
               {view.code}
             </motion.button>
-            <button
-              onClick={() => void share()}
-              className="mt-1 inline-flex items-center gap-2 rounded-full bg-table-shade/70 px-4 py-2 text-sm font-medium ring-1 ring-foreground/10 transition hover:bg-table-shade active:scale-[0.97]"
-            >
-              {copied ? (
-                <>
-                  <Check className="size-4" /> Link copied
-                </>
-              ) : typeof navigator !== 'undefined' && 'share' in navigator ? (
-                <>
-                  <Share2 className="size-4" /> Invite friends
-                </>
-              ) : (
-                <>
-                  <Copy className="size-4" /> Copy invite link
-                </>
+            <div className="mt-1 flex flex-wrap justify-center gap-2">
+              {hasFriendsList && (
+                <button
+                  onClick={() => {
+                    sound.play('tap')
+                    setInviting(true)
+                  }}
+                  className="inline-flex items-center gap-2 rounded-full bg-table-shade/70 px-4 py-2 text-sm font-medium ring-1 ring-foreground/10 transition hover:bg-table-shade active:scale-[0.97]"
+                >
+                  <Users className="size-4" /> Invite friends
+                </button>
               )}
-            </button>
+              <button
+                onClick={() => void share()}
+                className="inline-flex items-center gap-2 rounded-full bg-table-shade/70 px-4 py-2 text-sm font-medium ring-1 ring-foreground/10 transition hover:bg-table-shade active:scale-[0.97]"
+              >
+                {copied ? (
+                  <>
+                    <Check className="size-4" /> Link copied
+                  </>
+                ) : typeof navigator !== 'undefined' && 'share' in navigator ? (
+                  <>
+                    <Share2 className="size-4" /> {hasFriendsList ? 'Share link' : 'Invite friends'}
+                  </>
+                ) : (
+                  <>
+                    <Copy className="size-4" /> Copy invite link
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           {/* The chairs. Filled in the order people sat down. */}
@@ -284,8 +306,13 @@ export function RoomLobby({
                         )}
                       >
                         {seat.name}
+                        <Flair
+                          id={seat.flair}
+                          size={isMobile ? 10 : 12}
+                          className="ml-1 inline-block align-[-0.1em]"
+                        />
                       </span>
-                      <span className="text-3xs leading-tight text-muted-foreground">
+                      <span className="whitespace-nowrap text-3xs leading-tight text-muted-foreground">
                         {seat.bot
                           ? 'Regular'
                           : seat.host
@@ -293,6 +320,12 @@ export function RoomLobby({
                             : slow || seat.connected
                               ? 'Here'
                               : 'Away'}
+                        {seat.rating !== undefined && (
+                          <span className="tabular-nums text-foreground/80">
+                            {' · '}
+                            {seat.rating.toLocaleString('en-GB')}
+                          </span>
+                        )}
                       </span>
                     </div>
                   </motion.div>
@@ -378,26 +411,13 @@ export function RoomLobby({
             </p>
           )}
         </div>
-        <RoomRulesDialog
-          open={rulesOpen}
-          onOpenChange={setRulesOpen}
-          settings={view.settings}
-          buyIn={view.buyIn}
+        <InviteFriendsDialog
+          open={inviting}
+          onOpenChange={setInviting}
+          code={view.code}
           slow={slow}
-        >
-          {slow && onLeaveGame && (
-            <button
-              onClick={() => {
-                sound.play('tap')
-                setRulesOpen(false)
-                onLeaveGame()
-              }}
-              className="mt-1 w-full rounded-2xl bg-foreground/[0.06] py-3 text-sm font-semibold text-suit-red transition hover:bg-foreground/[0.1]"
-            >
-              Leave this game
-            </button>
-          )}
-        </RoomRulesDialog>
+          venue={view.venueId}
+        />
         <PlayerSheet
           seat={sheet}
           onClose={() => setSheet(null)}

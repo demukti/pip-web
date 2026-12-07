@@ -4,13 +4,19 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ChevronLeft, Palette, Settings } from 'lucide-react'
 import { PlayerAvatar } from '@/components/PlayerAvatar'
+import { Flair } from '@/components/Flair'
 import { ProfileDialog } from '@/components/profile/ProfileDialog'
 import { SettingsDialog } from '@/components/settings/SettingsDialog'
 import { AccountBarButton } from '@/components/settings/AccountOffer'
 import { StyleDialog } from '@/components/settings/StyleDialog'
+import { SocialBell } from '@/components/social/SocialBell'
+import { SidebarDrawer } from '@/components/nav/Sidebar'
 import { useProfile } from '@/store/profile'
+import { useOpenOwnProfile } from '@/components/social/useOpenOwnProfile'
 import { avatarRingById } from '@/config/cosmetics'
 import { rankFor } from '@/config/ranks'
+import { ratingOf } from '@/lib/rating'
+import { ratingEnabled } from '@/lib/rating/local'
 import { sound } from '@/lib/sound'
 import { cn } from '@/lib/utils'
 
@@ -48,6 +54,8 @@ export function AppBar({
   chrome = true,
   account = true,
   settings = 'sheet',
+  style = true,
+  nav = false,
   className,
 }: {
   leading?: Leading
@@ -63,16 +71,33 @@ export function AppBar({
   account?: boolean
   /** What the gear opens. */
   settings?: 'sheet' | 'page' | 'none'
+  /** The Style button. Off at a multiplayer table on a phone, where the bar is short of room; the sidebar has it. */
+  style?: boolean
+  /**
+   * A menu screen with the sidebar (PageShell): Style, Settings and the profile
+   * live in the sidebar, so the bar keeps only pip, the Friends count and, for
+   * a guest, the account button. On a phone your face opens the sidebar.
+   */
+  nav?: boolean
   className?: string
 }) {
   const router = useRouter()
-  const { name, avatar, peakRoll, avatarRing } = useProfile()
+  const { name, avatar, peakRoll, avatarRing, rating, flair } = useProfile()
+  // Under the name: the Pip Rating, as in the sidebar. The Roll's rank only in
+  // a build without the rating.
+  const under = !ratingEnabled()
+    ? rankFor(peakRoll).name
+    : rating.core.decisions === 0
+      ? 'Unrated'
+      : `Rating ${ratingOf(rating.core).toLocaleString('en-GB')}`
   // The player's own ring, on the player's own face. Every other avatar in
   // the app belongs to somebody in the cast and wears nothing.
   const ring = avatarRingById(avatarRing)
   const [profileOpen, setProfileOpen] = useState(false)
+  const openOwn = useOpenOwnProfile(() => setProfileOpen(true))
   const [styleOpen, setStyleOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
 
   const centred = Boolean(title) && leading !== 'none'
   const row = useRef<HTMLDivElement>(null)
@@ -103,19 +128,41 @@ export function AppBar({
         )}
       >
         {/* leading */}
-        {leading === 'profile' ? (
+        {leading === 'profile' && nav ? (
+          // On a desktop the sidebar is already showing who you are.
           <button
             onClick={() => {
               sound.play('tap')
-              setProfileOpen(true)
+              setMenuOpen(true)
             }}
-            className="flex items-center gap-3 justify-self-start rounded-full py-1 pl-1 pr-3 transition hover:bg-foreground/5 active:scale-[0.98]"
-            aria-label="Edit player"
+            className="flex items-center gap-3 justify-self-start rounded-full py-1 pl-1 pr-3 transition hover:bg-foreground/5 active:scale-[0.98] lg:hidden"
+            aria-label="Menu"
           >
             {avatar && <PlayerAvatar spec={avatar} size={40} ring={ring} />}
             <div className="text-left leading-tight">
-              <div className="text-sm font-medium text-muted-foreground">{name}</div>
-              <div className="text-2xs text-muted-foreground/70">{rankFor(peakRoll).name}</div>
+              <div className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+                {name}
+                <Flair id={flair} size={14} />
+              </div>
+              <div className="text-2xs text-muted-foreground/70 tabular-nums">{under}</div>
+            </div>
+          </button>
+        ) : leading === 'profile' ? (
+          <button
+            onClick={() => {
+              sound.play('tap')
+              openOwn()
+            }}
+            className="flex items-center gap-3 justify-self-start rounded-full py-1 pl-1 pr-3 transition hover:bg-foreground/5 active:scale-[0.98]"
+            aria-label="Your profile"
+          >
+            {avatar && <PlayerAvatar spec={avatar} size={40} ring={ring} />}
+            <div className="text-left leading-tight">
+              <div className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+                {name}
+                <Flair id={flair} size={14} />
+              </div>
+              <div className="text-2xs text-muted-foreground/70 tabular-nums">{under}</div>
             </div>
           </button>
         ) : leading === 'back' ? (
@@ -149,30 +196,49 @@ export function AppBar({
         <div
           className={cn(
             'flex items-center gap-0.5 md:gap-1',
-            centred && 'col-start-3 row-start-1 justify-self-end',
+            // Stays right when the leading side is hidden (the sidebar's desktop).
+            centred ? 'col-start-3 row-start-1 justify-self-end' : 'ml-auto',
           )}
         >
           {actions}
           {showWordmark && (
-            <span className="mx-1 hidden select-none text-xl @[20rem]:inline font-semibold lowercase tracking-tight text-muted-foreground">
+            <span
+              className={cn(
+                'mx-1 select-none text-xl font-semibold lowercase tracking-tight text-muted-foreground',
+                // With the sidebar the wordmark is all the bar has to say.
+                nav ? 'order-last' : 'hidden @[20rem]:inline',
+              )}
+            >
               pip
             </span>
           )}
           {/* Signed out only, and it vanishes permanently once there is an
               account. One tap from anywhere beats three taps from two screens. */}
-          {chrome && (
+          {chrome && nav && (
+            <>
+              <SocialBell quiet />
+              {account && (
+                <span className="lg:hidden">
+                  <AccountBarButton />
+                </span>
+              )}
+            </>
+          )}
+          {chrome && !nav && (
             <>
               {account && <AccountBarButton />}
-              <button
-                onClick={() => {
-                  sound.play('tap')
-                  setStyleOpen(true)
-                }}
-                className="rounded-full p-1.5 text-muted-foreground transition @[20rem]:p-2 hover:bg-foreground/5 hover:text-foreground"
-                aria-label="Style"
-              >
-                <Palette className="size-4" />
-              </button>
+              {style && (
+                <button
+                  onClick={() => {
+                    sound.play('tap')
+                    setStyleOpen(true)
+                  }}
+                  className="rounded-full p-1.5 text-muted-foreground transition @[20rem]:p-2 hover:bg-foreground/5 hover:text-foreground"
+                  aria-label="Style"
+                >
+                  <Palette className="size-4" />
+                </button>
+              )}
               {settings !== 'none' && (
                 <button
                   onClick={() => {
@@ -191,8 +257,11 @@ export function AppBar({
         </div>
       </div>
 
-      {leading === 'profile' && <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />}
-      {chrome && (
+      {leading === 'profile' && !nav && (
+        <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
+      )}
+      {nav && <SidebarDrawer open={menuOpen} onOpenChange={setMenuOpen} />}
+      {chrome && !nav && (
         <>
           <StyleDialog open={styleOpen} onOpenChange={setStyleOpen} />
           {settings === 'sheet' && (

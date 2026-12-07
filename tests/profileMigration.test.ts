@@ -342,7 +342,7 @@ test('a player who switched the win odds off keeps them off', (t) => {
   t.false(migrateProfile(current, PERSIST_VERSION).showOdds)
 })
 
-test('v33: stats saved before the reads were split keep their counts and gain the new counters at zero', (t) => {
+test('v36: stats saved before the reads were split keep their counts and gain the new counters at zero', (t) => {
   const old = {
     handsDealt: 300,
     vpipHands: 80,
@@ -373,4 +373,30 @@ test('v33: stats saved before the reads were split keep their counts and gain th
   }
   t.deepEqual(p.tendencies, { ...old, ...added })
   t.deepEqual(p.castRecords.doris, { stats: { ...old, ...added }, kos: 2 })
+})
+
+test('v36: a save from the fork, whose v33 was the reads, keeps its counts and gains what upstream added', (t) => {
+  const stats = {
+    handsDealt: 300,
+    vpipHands: 80,
+    raises: 40,
+    calls: 60,
+    betsFaced: 120,
+    foldsToBet: 50,
+    showdowns: 45,
+    postActions: 90,
+    postBets: 30,
+    postBetsFaced: 40,
+    postFolds: 15,
+    shownBets: 12,
+    shownBluffs: 3,
+  }
+  const p = migrateProfile(
+    { created: true, name: 'Player', avatar: null, roll: 800, tendencies: { ...stats } },
+    33,
+  ) as unknown as Record<string, unknown>
+  t.deepEqual(p.tendencies, stats)
+  t.is(p.savingFor, null)
+  t.is(p.flair, null)
+  t.deepEqual(p.loans, {})
 })

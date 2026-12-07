@@ -16,11 +16,13 @@ const BASE = SITE_URL
 export default function sitemap(): MetadataRoute.Sitemap {
   const pages: MetadataRoute.Sitemap = [
     '',
+    '/features',
     '/learn',
     '/daily',
     '/play-poker-free-no-signup',
     '/poker-odds-calculator',
     '/blog',
+    '/blog/changelog',
     '/credits',
     '/membership',
     '/privacy',

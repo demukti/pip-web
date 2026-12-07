@@ -11,7 +11,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
-import { HelpCircle, History, SlidersHorizontal, WifiOff } from 'lucide-react'
+import { HelpCircle, History, LogOut, WifiOff } from 'lucide-react'
 import { AppBar, AppBarAction } from '@/components/AppBar'
 import { ActionBar } from '@/components/table/ActionBar'
 import { ActionRow } from '@/components/table/ActionRow'
@@ -50,7 +50,6 @@ import {
 import { HostOwnCard } from '@/components/membership/HostOwnCard'
 import { PlayerSheet } from './PlayerSheet'
 import { PreActions } from './PreActions'
-import { RoomRulesDialog } from './RoomSettings'
 import { TurnClock } from './TurnClock'
 import { useCatchUp } from './useCatchUp'
 import { inQuiet } from '@/lib/multiplayer/slow'
@@ -109,7 +108,6 @@ export function RoomTable({
   const [helpOpen, setHelpOpen] = useState(false)
   const [codeCopied, markCodeCopied] = useCopied()
   const [leaveOpen, setLeaveOpen] = useState(false)
-  const [rulesOpen, setRulesOpen] = useState(false)
   const now = useMinuteClock(slow)
   const [watching, setWatching] = useState(false)
   const [marked, setMarked] = useState<number[]>([])
@@ -153,6 +151,8 @@ export function RoomTable({
 
   const finished = view.phase === 'finished'
   const out = me?.place !== null && me?.place !== undefined
+  /** A slow game you are still in: leaving it is a thing you can do. */
+  const canLeaveGame = Boolean(onLeaveGame) && !finished && !out && !me?.standing
   const showEnd = (finished || out) && !watching && !catching
   // Who is talking and who is on camera, drawn in the seat. A seat with
   // neither keeps the table's own avatar (FeltSeat draws it when `face` is
@@ -220,13 +220,11 @@ export function RoomTable({
           // A stranger filling a quick-match seat is a computer, and says so.
           // (The cast in a private room are characters the host chose.)
           tag={seat.bot && !seat.characterId ? 'AI' : undefined}
+          rating={seat.rating}
+          flair={seat.flair}
+          status={away ? (seat.left ? 'Left' : asleep ? 'Asleep' : 'Away') : undefined}
           face={face(p.id, isMobile ? (crowded ? 40 : 46) : 64, dim)}
         />
-        {away && (
-          <span className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-full bg-table-shade/85 px-2 py-0.5 text-3xs font-medium text-muted-foreground">
-            {seat.left ? 'Left' : asleep ? 'Asleep' : 'Away'}
-          </span>
-        )}
       </div>
     )
   })
@@ -264,7 +262,7 @@ export function RoomTable({
       myTurn ? (
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-semibold text-foreground">
           <span aria-hidden className="size-1.5 rounded-full bg-primary" />
-          Your move
+          {view.lastChance ? 'Your move. Miss it and you’re out' : 'Your move'}
         </span>
       ) : (
         // One line on the narrowest phone: a long name shortens, the time left does not.
@@ -301,6 +299,8 @@ export function RoomTable({
             showWordmark={false}
             // Everybody at a table is signed in, and a phone's bar needs the room.
             account={false}
+            // A phone's bar is short of room; Style is in the sidebar.
+            style={!isMobile}
             backLabel={slow ? 'Back' : 'Leave'}
             onBack={() => (slow || finished || out ? onLeave() : setLeaveOpen(true))}
             title={
@@ -343,15 +343,15 @@ export function RoomTable({
                 {/* On a phone, camera and mic live in the corners of your own
                     panel, by your thumb; help moves up here into their room. */}
                 {live && !isMobile && <MediaControls bar />}
-                {slow && (
+                {slow && canLeaveGame && (
                   <AppBarAction
-                    label="Table rules"
+                    label="Leave this game"
                     onClick={() => {
                       sound.play('tap')
-                      setRulesOpen(true)
+                      setLeaveOpen(true)
                     }}
                   >
-                    <SlidersHorizontal className="size-4" />
+                    <LogOut className="size-4" />
                   </AppBarAction>
                 )}
                 {helpButton}
@@ -415,6 +415,7 @@ export function RoomTable({
               </div>
               <div className={cn('flex', isMobile ? 'flex-1 basis-0' : 'w-44')}>
                 <HeroPanel
+                  rating
                   hero={hero}
                   avatar={me.avatar}
                   hand={hand}
@@ -549,28 +550,6 @@ export function RoomTable({
             removeNote="They’re folded out after this hand and can’t rejoin."
           />
           <HandsHelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
-          {slow && (
-            <RoomRulesDialog
-              open={rulesOpen}
-              onOpenChange={setRulesOpen}
-              settings={view.settings}
-              buyIn={view.buyIn}
-              slow
-            >
-              {onLeaveGame && !finished && !out && (
-                <button
-                  onClick={() => {
-                    sound.play('tap')
-                    setRulesOpen(false)
-                    setLeaveOpen(true)
-                  }}
-                  className="mt-1 w-full rounded-2xl bg-foreground/[0.06] py-3 text-sm font-semibold text-suit-red transition hover:bg-foreground/[0.1]"
-                >
-                  Leave this game
-                </button>
-              )}
-            </RoomRulesDialog>
-          )}
           <Dialog open={leaveOpen} onOpenChange={setLeaveOpen}>
             <DialogContent className="sm:max-w-sm">
               <DialogHeader>
@@ -578,7 +557,7 @@ export function RoomTable({
               </DialogHeader>
               <p className="text-sm text-muted-foreground">
                 {slow
-                  ? 'Your hands are folded for you until you’re out. Open the game again before then and you can carry on.'
+                  ? 'You’re out of this game and your chips stay at the table. You can’t come back to it.'
                   : 'Your chips stay in the game and your hands are folded for you until you are out. Come back with the same code before then and you can carry on.'}
               </p>
               <div className="mt-2 flex gap-2">

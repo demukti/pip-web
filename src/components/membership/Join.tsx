@@ -19,7 +19,9 @@ import {
   type CurrencyCode,
   MEMBERSHIP_PRICE_IDS,
   SELLER,
+  LIFETIME_PITCH,
   checkoutReady,
+  lifetimeOnSale,
   tappedFeature,
 } from '@/config/membership'
 import { AccountDialog, type AccountMode } from '@/components/settings/AccountDialog'
@@ -32,6 +34,7 @@ import { useInApp } from '@/lib/useInApp'
 import { appPlatform, appSupports } from '@/lib/nativeApp'
 import {
   buyInStore,
+  keepWaitingForRow,
   MANAGE_IN_STORE,
   restoreFromStore,
   type StoreResult,
@@ -69,13 +72,23 @@ export const PAYING_LINES = {
     'Paid through the store, in your own currency, with tax included.',
     'Renews until you stop it. Cancel any time in your store’s subscription settings.',
   ],
+  // The lifetime note already says it never renews.
+  lifetime: [
+    'Tax is inside the price, and the price is fixed in your currency: the number here is the number that leaves your bank.',
+  ],
 } as const
 
 // --- plans ----------------------------------------------------------------------
 
-export type Plan = 'annual' | 'monthly'
+/** The two subscriptions, and lifetime: one payment, on the web only (cmo#252). */
+export type Plan = 'annual' | 'monthly' | 'lifetime'
 
 export const PLAN_ORDER: readonly Plan[] = ['annual', 'monthly']
+
+/** The plans a picker offers: lifetime too, on the web, once it is on sale. */
+export function plansOffered(app: boolean): readonly Plan[] {
+  return !app && lifetimeOnSale() ? [...PLAN_ORDER, 'lifetime'] : PLAN_ORDER
+}
 
 /**
  * The plan the page and the plans sheet open on. Monthly from 9 November 2026:
@@ -119,6 +132,12 @@ export function plansIn(
       per: 'a month',
       note: 'Pay as you go. Stop whenever you like and it runs to the end of the month.',
     },
+    lifetime: {
+      name: 'Lifetime',
+      price: price.lifetime ?? '',
+      per: 'once',
+      note: 'One payment. A member for as long as Pip runs, and nothing ever renews.',
+    },
   }
 }
 
@@ -127,23 +146,35 @@ export function PlanPicker({
   price,
   plan,
   onPlan,
+  note = true,
 }: {
   price: ShownPrice
   plan: Plan
   onPlan: (next: Plan) => void
+  /** The picked plan's note under the cards. Off where the caller lists it itself. */
+  note?: boolean
 }) {
-  const PLANS = plansIn(price, { perMonthFirst: !useInApp() })
+  const app = useInApp()
+  const PLANS = plansIn(price, { perMonthFirst: !app })
+  const offered = plansOffered(app)
   const pick = (next: Plan) => {
     if (next === plan) return
     sound.play('tap')
+    // The count the CMO reads for lifetime (cmo#175).
+    if (next === 'lifetime') trackOnce('lifetime-chosen')
     onPlan(next)
   }
   return (
     <>
-      <div role="radiogroup" aria-label="Billing" className="grid grid-cols-2 gap-2.5">
-        {PLAN_ORDER.map((id) => {
+      <div
+        role="radiogroup"
+        aria-label="Billing"
+        className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+      >
+        {offered.map((id) => {
           const p = PLANS[id]
           const on = plan === id
+          const wide = id === 'lifetime'
           return (
             <motion.button
               key={id}
@@ -155,13 +186,23 @@ export function PlanPicker({
               transition={SPRING}
               className={cn(
                 'relative flex flex-col rounded-2xl border p-4 text-left transition-colors',
+                wide && 'sm:col-span-2',
                 on
                   ? 'border-foreground/60 bg-foreground/[0.07] ring-1 ring-foreground/60'
-                  : 'border-foreground/10 bg-foreground/[0.03] hover:border-foreground/25',
+                  : wide
+                    ? 'border-pip/40 bg-[color-mix(in_oklch,var(--color-pip)_8%,transparent)] hover:border-pip/70'
+                    : 'border-foreground/10 bg-foreground/[0.03] hover:border-foreground/25',
               )}
             >
               <span className="flex items-center justify-between">
-                <span className="font-semibold">{p.name}</span>
+                <span className="flex items-center gap-2 font-semibold">
+                  {p.name}
+                  {wide && (
+                    <span className="rounded-full bg-pip/15 px-2 py-0.5 text-2xs font-medium uppercase tracking-wider text-pip">
+                      {LIFETIME_PITCH.badge}
+                    </span>
+                  )}
+                </span>
                 <span
                   className={cn(
                     'grid size-6 place-items-center rounded-full border transition-colors',
@@ -190,13 +231,20 @@ export function PlanPicker({
                 </span>
                 <span className="text-sm text-muted-foreground">{p.per}</span>
               </span>
+              {wide && (
+                <span className="mt-1.5 text-sm leading-snug text-muted-foreground">
+                  {LIFETIME_PITCH.line}
+                </span>
+              )}
             </motion.button>
           )
         })}
       </div>
-      <p className="mt-3 min-h-10 px-1 text-center text-sm leading-relaxed text-balance text-muted-foreground">
-        {PLANS[plan].note}
-      </p>
+      {note && (
+        <p className="mt-3 min-h-10 px-1 text-center text-sm leading-relaxed text-balance text-muted-foreground">
+          {PLANS[plan].note}
+        </p>
+      )}
     </>
   )
 }
@@ -296,6 +344,7 @@ export function Join({
   const memberStatus = useMembership((s) => s.status)
   const periodEnd = useMembership((s) => s.periodEnd)
   const leaving = useMembership((s) => s.cancelAtPeriodEnd)
+  const forLife = useMembership((s) => s.lifetime)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<BillingError | null>(null)
   const [account, setAccount] = useState<AccountMode | null>(null)
@@ -368,9 +417,11 @@ export function Join({
               You’re a member
             </div>
             <p className="mt-3 text-center text-sm text-muted-foreground">
-              {leaving
-                ? `Cancelled. You stay a member until ${endsOn(periodEnd)}.`
-                : `Renews on ${endsOn(periodEnd)}.`}
+              {forLife
+                ? 'For life, bought on the web.'
+                : leaving
+                  ? `Cancelled. You stay a member until ${endsOn(periodEnd)}.`
+                  : `Renews on ${endsOn(periodEnd)}.`}
             </p>
           </>
         ) : (
@@ -394,7 +445,8 @@ export function Join({
       </div>
     )
   } else if (app && signedIn) {
-    body = <StoreJoin plan={plan} planName={planName} />
+    // The app never offers lifetime (plansOffered), so this is a subscription.
+    body = <StoreJoin plan={plan === 'lifetime' ? 'annual' : plan} planName={planName} />
   } else if (member) {
     body = (
       <>
@@ -403,9 +455,11 @@ export function Join({
           You’re a member
         </div>
         <p className="mt-3 text-center text-sm text-muted-foreground">
-          {leaving
-            ? `Cancelled. You stay a member until ${endsOn(periodEnd)}, and nothing more is charged.`
-            : `Renews on ${endsOn(periodEnd)}. Cancel, change card or get an invoice from the portal.`}
+          {forLife
+            ? 'For life. Nothing renews. Thank you for backing Pip.'
+            : leaving
+              ? `Cancelled. You stay a member until ${endsOn(periodEnd)}, and nothing more is charged.`
+              : `Renews on ${endsOn(periodEnd)}. Cancel, change card or get an invoice from the portal.`}
         </p>
         <button
           disabled={busy}
@@ -432,12 +486,17 @@ export function Join({
     body = (
       <>
         <button disabled={busy} onClick={pay} className={joinButton}>
-          {busy ? 'Opening checkout…' : `Join ${planName.toLowerCase()}`}
+          {busy
+            ? 'Opening checkout…'
+            : plan === 'lifetime'
+              ? 'Back Pip for life'
+              : `Join ${planName.toLowerCase()}`}
           {!busy && <ChevronRight className="size-4" />}
         </button>
         <p className="mt-3 text-center text-sm text-muted-foreground">
-          Changed your mind within 14 days? Email us for a full refund. Joining means you agree to
-          the{' '}
+          Changed your mind within 14 days? Email us for a full refund.
+          {plan === 'lifetime' && ' Lifetime means for as long as Pip runs.'} Joining means you
+          agree to the{' '}
           {/* Said here, not on Stripe's page: Checkout's own terms consent
               points at the shared account's terms, which are Ava's, not Pip's. */}
           <Link
@@ -512,35 +571,65 @@ export function Join({
  * its length, its price, how it renews and links to the terms and the privacy
  * policy on this screen, so all of it is here.
  */
-function StoreJoin({ plan, planName }: { plan: Plan; planName: string }) {
+function StoreJoin({ plan, planName }: { plan: Exclude<Plan, 'lifetime'>; planName: string }) {
   const prices = useStorePrices(true)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const store = appPlatform() === 'android' ? 'Google Play' : 'the App Store'
   const price = prices ? (plan === 'annual' ? prices.annual : prices.monthly) : null
+  const storeName = store === 'Google Play' ? 'Google Play' : 'The App Store'
+  // The store has a membership (bought or restored) and the row is slower than
+  // the first ~15 seconds of checks. A new object each time, so a Restore after
+  // a wait ran out starts a fresh one.
+  const [late, setLate] = useState<{ bought: boolean } | null>(null)
 
-  const act = async (action: () => Promise<StoreResult>, pending: string) => {
+  // Keep asking while this screen is open. Once the row lands the page shows
+  // the member's view and this unmounts, which ends the wait.
+  useEffect(() => {
+    if (!late) return
+    let live = true
+    void keepWaitingForRow(() => live, late.bought).then((member) => {
+      if (live && !member)
+        setNote(
+          late.bought
+            ? `${storeName} has your payment, but it hasn’t reached Pip yet. Try Restore purchases in a few minutes.`
+            : `${storeName} found your membership, but it hasn’t reached Pip yet. Try Restore purchases again in a few minutes.`,
+        )
+    })
+    return () => {
+      live = false
+    }
+  }, [late, storeName])
+
+  const act = async (action: () => Promise<StoreResult>, bought: boolean) => {
     sound.play('tap')
     setBusy(true)
     setNote(null)
     const result = await action()
     setBusy(false)
-    if (result.ok && !result.member) setNote(pending)
+    if (result.ok && !result.member) {
+      if (bought || result.found) {
+        setNote(
+          bought
+            ? `${storeName} has your payment. This page will change by itself when it reaches Pip.`
+            : `${storeName} found your membership. This page will change by itself when it reaches Pip.`,
+        )
+        // A Restore during a purchase's wait still counts that purchase arriving.
+        setLate((was) => ({ bought: bought || (was?.bought ?? false) }))
+      } else setNote('Nothing to restore on this account.')
+    }
     if (!result.ok && 'error' in result) setNote(result.error)
   }
 
   return (
     <>
       <button
-        disabled={busy || !price}
+        disabled={busy || !price || late !== null}
         onClick={() => {
           // The same count as the web's Join, so an app sale is not a checkout
           // that nobody tapped.
           trackOnce('membership-join-tapped')
-          void act(
-            () => buyInStore(plan),
-            `${store === 'Google Play' ? 'Google Play' : 'The App Store'} has your payment. It can take a minute to show here.`,
-          )
+          void act(() => buyInStore(plan), true)
         }}
         className={joinButton}
       >
@@ -567,7 +656,7 @@ function StoreJoin({ plan, planName }: { plan: Plan; planName: string }) {
       </p>
       <button
         disabled={busy}
-        onClick={() => void act(restoreFromStore, 'Nothing to restore on this account.')}
+        onClick={() => void act(restoreFromStore, false)}
         className={cn(quietButton, 'mt-3')}
       >
         Restore purchases

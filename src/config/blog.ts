@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { STREAK_TABLE_DAY } from '@/lib/dailyReward'
 import { ANCHOR_LOSS, ANCHOR_RATING, STEP } from '@/lib/rating/maths'
 import { MEMBERSHIP_PRICE } from './membership'
 import { contentAlternates, contentSocial } from './site'
@@ -19,6 +20,19 @@ export interface BlogPost {
 
 /** Newest first — the index renders this order as-is. */
 export const BLOG_POSTS: BlogPost[] = [
+  {
+    slug: 'the-regulars-table',
+    title: 'The one table on Pip you cannot buy a seat at',
+    description: `Play a hand or claim your daily chips ${STREAK_TABLE_DAY} days in a row and the Regulars’ Table opens, with Maud, who plays nowhere else. What a streak hands over, what happens when you miss a day, and why none of it is for sale.`,
+    date: '2026-12-04',
+  },
+  {
+    slug: 'grading-a-bluff',
+    title: 'Why a bluff that works can outgrade a value bet',
+    description:
+      'The same bet on the same flop, played four times: with nothing or with top pair, folded to or called. Pip’s hand review turns every card face up and grades each one, and the best grade goes to the worst cards. The arithmetic, why the Pip Rating will not grade a bet, and what the review cannot see in a room with friends.',
+    date: '2026-11-30',
+  },
   {
     slug: 'poker-solitaire-every-puzzle-solvable',
     title: 'A poker solitaire you can always finish, and how we know',

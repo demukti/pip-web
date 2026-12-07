@@ -161,6 +161,7 @@ jobs:
           # same breath as deploying the billing Edge Functions, never before.
           NEXT_PUBLIC_STRIPE_PRICE_MONTHLY: ${{ vars.NEXT_PUBLIC_STRIPE_PRICE_MONTHLY }}
           NEXT_PUBLIC_STRIPE_PRICE_ANNUAL: ${{ vars.NEXT_PUBLIC_STRIPE_PRICE_ANNUAL }}
+          NEXT_PUBLIC_STRIPE_PRICE_LIFETIME: ${{ vars.NEXT_PUBLIC_STRIPE_PRICE_LIFETIME }}
           # `on` shows the opt-in email switches (docs/email.md). Unset → no
           # switches. Set it once send-emails is deployed and scheduled, never before.
           NEXT_PUBLIC_EMAILS: ${{ vars.NEXT_PUBLIC_EMAILS }}
@@ -173,6 +174,9 @@ jobs:
           # neither shows anywhere. Set it once the ratings migration is applied
           # and submit-rating is deployed, never before.
           NEXT_PUBLIC_RATING: ${{ vars.NEXT_PUBLIC_RATING }}
+          # `1` shows Friends, profiles and the inbox (docs/social.md). Unset →
+          # none of it shows. Set once the social migration is applied.
+          NEXT_PUBLIC_SOCIAL: ${{ vars.NEXT_PUBLIC_SOCIAL }}
         run: pnpm build
 
       # The only place the truth about sync config exists is the emitted bundle. `pnpm build`

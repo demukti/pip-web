@@ -65,7 +65,7 @@
  * one call, which they did while this priced it its own way.
  */
 
-import type { HandRecord } from '@/store/game'
+import type { HandRecord } from '@/lib/handRecord'
 import type { Card, Rng } from '@/lib/poker/cards'
 import { mulberry32 } from '@/lib/poker/cards'
 import { estimateEquity } from '@/lib/poker/equity'

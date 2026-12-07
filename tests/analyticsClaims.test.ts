@@ -55,6 +55,7 @@ const DESCRIBED_ON_PRIVACY: Record<string, string> = {
   'report-offer-seen': 'and we count that it was shown',
   'report-offer-tapped': 'that it was tapped',
   'report-offer-dismissed': 'that it was put away',
+  'lifetime-chosen': 'that someone chose the lifetime membership',
   'quick-mystery-started': 'someone started a round of Mystery Card',
   'quick-mystery-finished': 'someone finished a round of Mystery Card',
   'host-card-seen': 'the hosting card was shown',
@@ -69,6 +70,15 @@ const DESCRIBED_ON_PRIVACY: Record<string, string> = {
   'streak-sheet-opened': 'someone opened their streak rewards',
   'rating-sheet-opened': 'someone opened their rating',
   'leaderboard-opened': 'someone opened the leaderboard',
+  'shop-open': 'someone opened the shop',
+  'shop-save': 'someone picked an item to save up for',
+  'shop-buy': 'someone bought an item with chips',
+  'rating-share-opened': 'someone opened the picture of their rating',
+  'rating-shared': 'someone shared or saved it',
+  'friends-opened': 'someone opened their friends',
+  'friend-request-sent': 'someone sent a friend request',
+  'friend-request-accepted': 'someone accepted a friend request',
+  'friend-challenge-tapped': 'someone tapped to challenge a friend',
 }
 
 /** `track('x')` and `trackOnce('x')`, single or double quoted, literals only. */

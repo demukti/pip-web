@@ -4,7 +4,8 @@
 //   GET  /free                what is left of your free hosting (a token)
 //   GET  /rooms/:code         what a code opens: the stake and who is waiting
 //   GET  /rooms/:code/ws      the table's socket
-//   GET  /queue/:venueId/ws   quick match at a ladder stake
+//   GET  /open                the open tables list on Multiplayer (a token)
+//   GET  /queue/:venueId/ws   quick match at a ladder stake (gone from the site 2026-11-23)
 //   GET  /slow                your slow games, as mini tables (a token)
 //   POST /slow/dismiss        swipe a finished one away, or leave one waiting for players
 //   GET  /notify/prefs        Settings → Notifications, and your devices
@@ -15,6 +16,7 @@
 //   GET|POST /notify/off      the "stop these emails" link (signed, no token)
 //   GET  /hands               the hands-played count (the landing page reads it)
 //   POST /hands               the game's hands against the cast, a batch at a time
+//   GET  /rooms-opened        private rooms opened a UTC week, member and free
 //
 // And on a schedule (wrangler.jsonc `triggers`): drain `push_outbox`, the
 // pushes Supabase has queued for players (somebody passed them on the Pip
@@ -37,12 +39,14 @@ import { blocksOf } from './safety'
 import { corsHeaders, json, originAllowed, playerStub, type Env } from './env'
 import { offLinkValid, serviceHeaders } from './notify'
 import type { InitBody } from './room'
-import { tallyStub } from './tally'
+import { countRoomOpened, tallyStub } from './tally'
+import { lobbyStub } from './lobby'
 
 export { PokerRoom } from './room'
 export { Matchmaker } from './matchmaker'
 export { Player } from './player'
 export { Tally } from './tally'
+export { Lobby } from './lobby'
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -77,6 +81,11 @@ export default {
       }
     }
 
+    if (parts[0] === 'rooms-opened' && parts.length === 1 && request.method === 'GET') {
+      const res = await tallyStub(env).fetch('https://tally/rooms-read')
+      return json(await res.json(), 200, { ...cors, 'Cache-Control': 'public, max-age=300' })
+    }
+
     if (parts[0] === 'rooms' && parts.length === 1 && request.method === 'POST') {
       if (!originAllowed(request, env)) return json({ error: 'origin' }, 403)
       return createRoom(request, env, cors)
@@ -105,6 +114,7 @@ export default {
     }
     if (
       parts[0] === 'slow' ||
+      parts[0] === 'open' ||
       parts[0] === 'notify' ||
       parts[0] === 'free' ||
       parts[0] === 'free-room'
@@ -159,11 +169,14 @@ async function drainOutbox(env: Env): Promise<void> {
   const done: number[] = []
   await Promise.all(
     rows.map(async (row) => {
-      if (now - Date.parse(row.created_at) > OUTBOX_STALE_MS || row.kind !== 'passed') {
+      // Where each kind goes in the player's index. Any other kind is dropped.
+      const route =
+        row.kind === 'passed' ? 'nudge/passed' : row.kind === 'social' ? 'nudge/social' : null
+      if (now - Date.parse(row.created_at) > OUTBOX_STALE_MS || !route) {
         done.push(row.id)
         return
       }
-      const r = await player(env, row.user_id, 'nudge/passed', row.payload).catch(() => null)
+      const r = await player(env, row.user_id, route, row.payload).catch(() => null)
       if (r?.ok) done.push(row.id)
     }),
   )
@@ -173,7 +186,8 @@ async function drainOutbox(env: Env): Promise<void> {
 }
 
 /**
- * A member, or somebody spending a free one, opens a room or a slow game. The host is
+ * A member, or somebody spending a free one, opens a room or a slow game,
+ * for friends with the code or on the open tables list. The host is
  * seated as it is created, so the room exists with somebody in it from its
  * first moment and the code they share opens onto their face.
  */
@@ -204,6 +218,8 @@ async function createRoom(
   }
 
   const kind: RoomKind = body.kind === 'slow' ? 'slow' : 'private'
+  // On the open tables list, for anybody to join (Will, 2026-11-23).
+  const listed = body.listed === true
 
   const userId = await identify(token, env)
   if (!userId) return json({ error: 'auth' }, 401, cors)
@@ -241,12 +257,16 @@ async function createRoom(
       // The host's membership decides the table: without it, at most four
       // seats and no camera or voice (Will, 2026-11-02).
       freeHost: !member,
+      listed,
     }
     const res = await stub.fetch('https://room/init', {
       method: 'POST',
       body: JSON.stringify(init),
     })
-    if (res.status === 201) return json({ code }, 201, cors)
+    if (res.status === 201) {
+      if (kind === 'private') await countRoomOpened(env, member)
+      return json({ code }, 201, cors)
+    }
     if (res.status === 400) {
       await release()
       return json({ error: 'bad-settings' }, 400, cors)
@@ -261,6 +281,13 @@ function player(env: Env, userId: string, path: string, body?: unknown): Promise
     `https://player/${path}?user=${encodeURIComponent(userId)}`,
     body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) },
   )
+}
+
+/** On or off the open tables announcements. Best effort: a failure never stops a save. */
+async function subscribe(env: Env, userId: string, on: boolean): Promise<void> {
+  await lobbyStub(env)
+    .fetch('https://lobby/subscribe', { method: 'POST', body: JSON.stringify({ userId, on }) })
+    .catch((e: unknown) => console.error('open tables switch not kept', String(e)))
 }
 
 /** The signed-in player's own things: their slow games and their notification settings. */
@@ -295,6 +322,10 @@ async function mine(
       return json({ spent: !(await freeLeft(env, userId)).room }, 200, cors)
     case 'GET /slow':
       return relay(await player(env, userId, 'games'))
+    case 'GET /open':
+      return relay(
+        await lobbyStub(env).fetch(`https://lobby/list?user=${encodeURIComponent(userId)}`),
+      )
     case 'POST /slow/dismiss': {
       const body = (await read()) as { code?: unknown } | null
       const code = typeof body?.code === 'string' ? normaliseRoomCode(body.code) : null
@@ -315,6 +346,8 @@ async function mine(
       if (!prefs) return json({ error: 'bad-message' }, 400, cors)
       const res = await player(env, userId, 'prefs', prefs)
       const { rooms } = (await res.json()) as { rooms: string[] }
+      // Open tables pushes go to whoever switched them on: the list keeps who.
+      await subscribe(env, userId, prefs.push && prefs.tables)
       // Every game still running moves its clock to the new hours.
       await Promise.all(
         rooms.map((code) =>
@@ -342,6 +375,7 @@ async function mine(
     }
     // The account is about to be deleted (`lib/sync/deleteAccount.ts`).
     case 'POST /notify/forget':
+      await subscribe(env, userId, false)
       return relay(await player(env, userId, 'forget', {}))
   }
   return json({ error: 'not-found' }, 404, cors)
