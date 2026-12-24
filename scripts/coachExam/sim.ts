@@ -6,6 +6,8 @@
 import type { Venue } from '@/config/venues'
 import type { CoachHand } from '@/lib/askCoach/hand'
 import type { AiProfile } from '@/lib/poker/ai/policy'
+import type { Card } from '@/lib/poker/cards'
+import type { HandState } from '@/lib/poker/engine'
 import { type Spot, spotOf } from './spot'
 
 // Storage before the stores are imported, as in tests/askCoachTable.test.ts.
@@ -40,6 +42,7 @@ export async function dealSpots(
   handsPerRun: number,
   seed: number,
   log: (line: string) => void = () => {},
+  withTruth = false,
 ): Promise<Spot[]> {
   const { useGame } = await import('@/store/game')
   const { venueById } = await import('@/config/venues')
@@ -47,6 +50,44 @@ export async function dealSpots(
   const { mulberry32 } = await import('@/lib/poker/cards')
   const { isHandComplete } = await import('@/lib/poker/engine')
   const { currentHand, startAskCoach } = await import('@/lib/askCoach/table')
+  const { determineWinners } = await import('@/lib/poker/handEval')
+  const { showdownField } = await import('@/lib/poker/heroEquity')
+  const { RANKS, SUITS } = await import('@/lib/poker/cards')
+
+  // What the estimate is an estimate of: the hero's share at showdown against
+  // the hands the same opponents really hold, the rest of the board dealt out.
+  // The same field of opponents as the estimate (`showdownField`), so the gap
+  // between the two is the range the estimate assumed and nothing else.
+  const truthRng = mulberry32((seed ^ 0x9e3779b9) >>> 0)
+  const trueEquity = (hand: HandState): number => {
+    const me = hand.players.find((player) => player.id === 'hero')
+    const field = showdownField(hand, 'hero')
+    if (!me || field.length === 0) return 1
+    const seen = new Set(
+      [...me.hole, ...field.flatMap((player) => player.hole), ...hand.community].map(
+        (card) => card.rank + card.suit,
+      ),
+    )
+    const deck: Card[] = []
+    for (const rank of RANKS)
+      for (const suit of SUITS) if (!seen.has(rank + suit)) deck.push({ rank, suit })
+    const need = 5 - hand.community.length
+    const deals = need === 0 ? 1 : 400
+    let share = 0
+    for (let i = 0; i < deals; i++) {
+      for (let k = 0; k < need; k++) {
+        const j = k + Math.floor(truthRng() * (deck.length - k))
+        ;[deck[k], deck[j]] = [deck[j], deck[k]]
+      }
+      const { winners } = determineWinners(
+        [{ id: 'hero', hole: me.hole }, ...field.map((p) => ({ id: p.id, hole: p.hole }))],
+        [...hand.community, ...deck.slice(0, need)],
+        hand.variant,
+      )
+      if (winners.includes('hero')) share += 1 / winners.length
+    }
+    return share / deals
+  }
 
   const realSetTimeout = globalThis.setTimeout
   // Store timers (AI turns, pauses between streets) run at once.
@@ -81,13 +122,14 @@ export async function dealSpots(
               asked = mark
               const described = currentHand(game) as CoachHand | null
               if (described?.hero && described.currentPlayerToAct === 'hero') {
-                spots.push(
-                  spotOf(described, {
+                spots.push({
+                  ...spotOf(described, {
                     id: `sim-${id}-${run}-${game.handIndex}-${hand.actions?.length ?? 0}`,
                     source: 'sim',
                     where: venue.name,
                   }),
-                )
+                  ...(withTruth ? { truth: trueEquity(hand) } : {}),
+                })
                 dealt++
               }
             }

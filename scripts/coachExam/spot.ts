@@ -23,6 +23,12 @@ export interface Spot {
   expect?: string
   /** `mine`: what the player did here, and when. */
   actual?: { type: string; to: number | null; at: string; handId: string }
+  /**
+   * `sim`, when asked for: the hero's real share of the pot at showdown against
+   * the cards the opponents actually hold, beside the estimate the coach is
+   * sent (`hand.hero.equity`), which cannot see them.
+   */
+  truth?: number
 }
 
 const depth = (bb: number) => (bb <= 15 ? 'short' : bb < 25 ? 'low' : bb < 60 ? 'mid' : 'deep')

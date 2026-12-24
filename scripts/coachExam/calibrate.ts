@@ -1,0 +1,98 @@
+// Is the equity the coach is sent the right number to set against the price?
+//
+// The coach's rule is "hero.equity against hero.potOdds decides calls". The
+// estimate reads the chips an opponent has put in, not who they are or what
+// their line says, and the exam's judges kept finding calls made on it against
+// a re-raise, an all-in or a check-raise. Whether the judges or the number are
+// right about these opponents is measurable: in a hand the game deals, the
+// opponents' cards are known. This sets the estimate beside the hero's real
+// share against those cards, by the kind of decision, over a few thousand
+// dealt decisions. No model is asked; it costs nothing.
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Spot } from './spot'
+
+interface Row {
+  id: string
+  where: string
+  group: string
+  estimate: number
+  truth: number
+  price: number | null
+  /** The postflop betting read on whoever made the last bet or raise, if any. */
+  bettor: string | null
+}
+
+const BETTING = [
+  'Keeps betting after the flop',
+  'Mixes betting and checking',
+  'Mostly checks and calls',
+]
+
+function rowOf(spot: Spot): Row | null {
+  const hero = spot.hand.hero
+  if (!hero || hero.equity === null || spot.truth === undefined) return null
+  const aggressor = spot.hand.line.lastAggressor
+  const reads = spot.hand.players.find((p) => p.playerId === aggressor?.playerId)?.reads ?? []
+  const bettor = BETTING.find((label) => reads.some((read) => read.startsWith(label))) ?? null
+  return {
+    id: spot.id,
+    where: spot.where,
+    // The street and what the hero faces; the seat and depth are left out.
+    group: spot.category.split('/').slice(0, 2).join('/'),
+    estimate: hero.equity,
+    truth: spot.truth,
+    price: (hero.toCall ?? 0) > 0 ? hero.potOdds : null,
+    bettor,
+  }
+}
+
+const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / (values.length || 1)
+const pct = (value: number) => `${(100 * value).toFixed(0).padStart(3)}%`
+const signed = (value: number) => `${value >= 0 ? '+' : ''}${(100 * value).toFixed(0)}`.padStart(4)
+
+function table(title: string, rows: Row[], keyOf: (row: Row) => string | null, least: number) {
+  const groups = new Map<string, Row[]>()
+  for (const row of rows) {
+    const key = keyOf(row)
+    if (key !== null) groups.set(key, [...(groups.get(key) ?? []), row])
+  }
+  console.log(`\n${title}`)
+  console.log(
+    `${'decision'.padEnd(40)}    n  estimate  truth  gap | the rule says call:    n  truth-price  loses`,
+  )
+  for (const [key, list] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
+    if (list.length < least) continue
+    // Where the coach's rule would call: the estimate at or over the price.
+    const called = list.filter((row) => row.price !== null && row.estimate >= row.price)
+    const margin = called.map((row) => row.truth - (row.price ?? 0))
+    console.log(
+      `${key.padEnd(40)} ${String(list.length).padStart(4)}  ${pct(mean(list.map((r) => r.estimate)))}     ${pct(mean(list.map((r) => r.truth)))}  ${signed(mean(list.map((r) => r.estimate - r.truth)))} |` +
+        (called.length
+          ? `                   ${String(called.length).padStart(4)}  ${signed(mean(margin))}         ${pct(margin.filter((m) => m < 0).length / called.length)}`
+          : ''),
+    )
+  }
+}
+
+export function calibrate(spots: Spot[], dir: string) {
+  const rows = spots.flatMap((spot) => rowOf(spot) ?? [])
+  writeFileSync(
+    join(dir, 'calibration.jsonl'),
+    `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`,
+  )
+  console.log(
+    `${rows.length} decisions with an estimate and the real cards. "gap" is the estimate minus the truth, in points; "truth-price" is how far the real share sits over the price where the estimate said call; "loses" is how often it sat under.`,
+  )
+  table('By decision', rows, (row) => row.group, 15)
+  table(
+    'Facing a bet or raise after the flop, by how the bettor is read',
+    rows,
+    (row) =>
+      row.price !== null && !row.group.startsWith('pre/')
+        ? `${row.group.split('/')[1]}: ${row.bettor ?? 'no read yet'}`
+        : null,
+    15,
+  )
+  table('By table', rows, (row) => (row.price !== null ? row.where : null), 15)
+}

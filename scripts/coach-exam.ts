@@ -7,7 +7,7 @@
 //       dealt by the real game, and (with --history) every decision in a
 //       player's exported hands. Writes DIR/spots.jsonl. No model call.
 //   pnpm coach-exam ask --out DIR --label NAME [--runs 3] [--style standard]
-//                       [--model ID] [--source sim] [--cap 20]
+//                       [--model ID] [--source sim] [--ids FILE] [--cap 20]
 //       Asks the coach about every spot, `runs` times, through `streamCoach`
 //       itself (billable: ANTHROPIC_API_KEY). Writes DIR/answers-NAME.jsonl and
 //       adds what it spent to DIR/ledger.json; stops at --cap dollars. Run it
@@ -16,6 +16,9 @@
 //       What can be checked without a judge: a legal action, the charts
 //       followed, the same advice each time, the length kept, no field names.
 //       Writes DIR/checks-NAME.json and prints the counts.
+//   pnpm coach-exam calibrate --out DIR [--runs 12] [--seed 5]
+//       No model, no cost: deals hands and sets the equity the coach is sent
+//       beside the hero's real share against the cards the opponents hold.
 //   pnpm coach-exam batches --out DIR --label NAME [--size 12] [--keep 8]
 //       Whether the advice is good poker is a judge's question. This writes
 //       what two judges read, a dozen spots a file, under DIR/judge/NAME.
@@ -29,6 +32,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ask } from './coachExam/ask'
 import { builtSpots } from './coachExam/built'
+import { calibrate } from './coachExam/calibrate'
 import { check } from './coachExam/check'
 import { historySpots } from './coachExam/history'
 import { scores, writeBatches } from './coachExam/judge'
@@ -75,13 +79,26 @@ function tally(spots: Spot[]) {
 async function main() {
   const [command] = args
   const out = flag('out')
-  if (!out || !['spots', 'ask', 'check', 'batches', 'scores'].includes(command)) {
+  if (!out || !['spots', 'ask', 'check', 'batches', 'scores', 'calibrate'].includes(command)) {
     console.log(
-      'Usage: pnpm coach-exam spots|ask|check|batches|scores --out DIR …  (see the top of this file)',
+      'Usage: pnpm coach-exam spots|ask|check|batches|scores|calibrate --out DIR …  (see the top of this file)',
     )
     process.exit(1)
   }
   mkdirSync(out, { recursive: true })
+
+  if (command === 'calibrate') {
+    const pool = await dealSpots(
+      SIM_VENUES,
+      number('runs', 12),
+      60,
+      number('seed', 5),
+      (line) => console.log(`  ${line}`),
+      true,
+    )
+    calibrate(pool, out)
+    return
+  }
 
   if (command === 'spots') {
     const seed = number('seed', 1)
@@ -106,7 +123,13 @@ async function main() {
   const label = flag('label')
   if (!label) throw new Error('--label NAME is needed: it names this run of answers')
   const source = flag('source')
-  const spots = readSpots(out).filter((spot) => !source || spot.source === source)
+  // --ids FILE: a JSON array of spot ids, to ask again only the spots a change
+  // was meant to fix and a control beside them.
+  const idsFile = flag('ids')
+  const ids = idsFile ? new Set<string>(JSON.parse(readFileSync(idsFile, 'utf8'))) : null
+  const spots = readSpots(out).filter(
+    (spot) => (!source || spot.source === source) && (!ids || ids.has(spot.id)),
+  )
 
   if (command === 'ask') {
     await ask(spots, {
