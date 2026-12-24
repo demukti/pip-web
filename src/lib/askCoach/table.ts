@@ -11,7 +11,7 @@ import type { HandState } from '@/lib/poker/engine'
 import { deriveReads, type Read } from '@/lib/reads'
 import { useGame } from '@/store/game'
 import { useProfile } from '@/store/profile'
-import { describeHand, heroTurnEquity, type TableContext } from './hand'
+import { describeHand, heroTurnEquity, payoutWords, type TableContext } from './hand'
 
 type Game = ReturnType<typeof useGame.getState>
 
@@ -92,6 +92,7 @@ export function tableContext(game: Game = useGame.getState()): TableContext | nu
     status: out && (status === 'playing' || status === 'watching') ? 'watching' : status,
     place: out ? (finish ?? place) : place,
     scoreHands: venue.scoreHands ?? null,
+    payout: venue.scoreHands !== undefined || venue.cash ? null : payoutWords(venue),
     players: Object.fromEntries(
       seats.map((seat) => {
         // PlayerDialog: a cast character's career record, else this table's

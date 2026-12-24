@@ -10,7 +10,7 @@
 import { CAST, profileFor } from '@/config/cast'
 import { styleFor } from '@/config/opponents'
 import { VENUES, type Venue } from '@/config/venues'
-import { describeHand, type TableContext } from '@/lib/askCoach/hand'
+import { describeHand, payoutWords, type TableContext } from '@/lib/askCoach/hand'
 import { mulberry32 } from '@/lib/poker/cards'
 import { applyAction, type HandState, isHandComplete, startHand } from '@/lib/poker/engine'
 import { heroEquity } from '@/lib/poker/heroEquity'
@@ -154,6 +154,7 @@ export function historySpots(text: string, seed: number): Spot[] {
       status: 'playing',
       place: null,
       scoreHands: null,
+      payout: parsed.tournament ? payoutWords(venue ?? { prize: 1 }) : null,
       players: Object.fromEntries(
         parsed.seats.map((seat) => {
           const character = CAST.find((each) => each.name === seat.name)

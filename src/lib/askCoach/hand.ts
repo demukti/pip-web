@@ -41,6 +41,13 @@ export type RunStatus = 'idle' | 'playing' | 'handover' | 'busted' | 'won' | 'wa
 export interface TableContext {
   /** The venue's display name. */
   venue: string
+  /**
+   * What a tournament pays, in words; null at a cash or score table. Nearly
+   * every Pip tournament pays the winner alone, so a chip is worth a chip and
+   * there is nothing to gain by outlasting anybody. Added 2026-12-24: without
+   * it the coach argued for folding "to survive" (the exam, 12 hands).
+   */
+  payout?: string | null
   /** `score` is a quick game played for a score (`Venue.scoreHands`); `cash` a ring table. */
   format: 'tournament' | 'cash' | 'score'
   /** 1-based, as the header's "L2". */
@@ -68,6 +75,24 @@ export interface HandContext {
   table?: TableContext | null
 }
 
+/**
+ * What a tournament pays, in words, from the venue's own prizes. Nearly every
+ * Pip tournament pays the winner alone; the Daily pays second as well, and a
+ * bounty table pays chips for each player the hero knocks out.
+ */
+export function payoutWords(venue: {
+  prize: number
+  runnerUpPrize?: number
+  bounty?: number
+}): string {
+  const places = venue.runnerUpPrize
+    ? `First and second are paid: second gets about ${Math.round((100 * venue.runnerUpPrize) / Math.max(venue.prize, 1))}% of first. Nothing for third or lower.`
+    : 'Winner takes all: only first place is paid. A chip won is worth what a chip lost costs, and outlasting other players pays nothing.'
+  return venue.bounty
+    ? `${places} Each player you knock out also pays you a bounty, about ${Math.max(1, Math.round((100 * venue.bounty) / Math.max(venue.prize, 1)))}% of first prize.`
+    : places
+}
+
 const validEquity = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1
 
@@ -86,6 +111,103 @@ export function heroTurnEquity(
 }
 
 const pct = (fraction: number) => `${Math.round(fraction * 100)}%`
+
+const RANK_WORDS: Record<string, string> = {
+  A: 'ace',
+  K: 'king',
+  Q: 'queen',
+  J: 'jack',
+  T: 'ten',
+  '9': 'nine',
+  '8': 'eight',
+  '7': 'seven',
+  '6': 'six',
+  '5': 'five',
+  '4': 'four',
+  '3': 'three',
+  '2': 'two',
+}
+const RANK_PLURALS: Record<string, string> = { ...RANK_WORDS, '6': 'sixe' }
+
+/**
+ * The hole cards in words: "king-five suited", "seven-six offsuit", "pocket
+ * tens". Added 2026-12-24: from the card codes alone the model called a suited
+ * king-five offsuit, and seven-six of two suits "suited connectors" (the exam).
+ */
+export function holeWords(hole: HandState['players'][number]['hole']): string | null {
+  if (hole.length !== 2) return null
+  const [high, low] = [...hole].sort(
+    (x, y) => 'AKQJT98765432'.indexOf(x.rank) - 'AKQJT98765432'.indexOf(y.rank),
+  )
+  if (high.rank === low.rank) return `pocket ${RANK_PLURALS[high.rank]}s`
+  return `${RANK_WORDS[high.rank]}-${RANK_WORDS[low.rank]} ${high.suit === low.suit ? 'suited' : 'offsuit'}`
+}
+
+/**
+ * How deep the hand is from here, so the model does no subtraction: the most
+ * the hero can still lose, and what is left to play for beside the pot, now and
+ * after a call. Chips over the biggest stack left against the hero are not in
+ * play: a 262 stack against 23 behind risks 23.
+ *
+ * Added 2026-12-24. The exam's judges found deep-stack advice ("keep the pot
+ * small", "be ready to slow down") with under one pot behind on 57 hands, the
+ * hero's own stack quoted as the risk against a short one on 28, and "calling
+ * puts you all in" with chips left on 24.
+ */
+export function depthFacts(
+  hand: HandState,
+  hero: HandState['players'][number],
+  toCall: number | null,
+  pot: number,
+) {
+  const live = hand.players.filter(
+    (player) => player.id !== hero.id && player.status !== 'folded' && player.status !== 'out',
+  )
+  if (live.length === 0 || hero.status !== 'active') return null
+  // What an opponent can still make the hero put in: what they are ahead by on
+  // this street, and what they have behind.
+  const reach = Math.max(
+    ...live.map(
+      (player) => player.stack + Math.max(0, player.committedThisStreet - hero.committedThisStreet),
+    ),
+  )
+  const atRisk = Math.min(hero.stack, reach)
+  const owed = toCall ?? 0
+  const left = Math.max(0, atRisk - owed)
+  const potThen = pot + Math.min(owed, hero.stack)
+  const pots = potThen > 0 ? Math.round((left / potThen) * 10) / 10 : 0
+  const inBb = (chips: number) => Math.round((chips / Math.max(hand.bigBlind, 1)) * 10) / 10
+  const size =
+    left === 0
+      ? null
+      : pots < 1
+        ? 'less than one pot'
+        : pots < 3
+          ? `about ${pots === 1 ? 'one pot' : `${pots} pots`}`
+          : `${pots} pots, which is deep`
+  const covers = atRisk < hero.stack
+  return {
+    /** The most the hero can still lose in this hand, the call included. */
+    atRisk,
+    atRiskBb: inBb(atRisk),
+    /** After the call (or now, with nothing to call): chips left to play for, the pot, and their ratio. */
+    left,
+    pot: potThen,
+    pots,
+    words: [
+      covers
+        ? `The most you can lose from here is ${atRisk} (${inBb(atRisk)} big blinds): nobody left has more than that, whatever your own stack.`
+        : `The most you can lose from here is your stack, ${atRisk} (${inBb(atRisk)} big blinds).`,
+      owed > 0
+        ? left === 0
+          ? `A call of ${owed} is for everything that can still go in: no more betting after it.`
+          : `After a call of ${owed}, ${left} is left to play for into a pot of ${potThen}: ${size}.`
+        : left === 0
+          ? 'Nothing more can go in.'
+          : `${left} is left to play for into a pot of ${potThen}: ${size}.`,
+    ].join(' '),
+  }
+}
 
 /**
  * How the hero's hand stands on the board (`board.ts`), from the flop on while the
@@ -303,10 +425,15 @@ export function describeHand(hand: HandState | null, context: HandContext) {
   const facing = hero && actor === hero.id ? facingFacts(hand, hero, seatPositions) : null
   // Against the chips the call can win: a bigger stack's all-in is not all the
   // hero's to win, and pricing the call against it made the call look cheap.
+  // Not first in: there the "call" is a limp that closes nothing, and the
+  // equity beside it counts every player still to act, so the two are not a
+  // price and a chance of winning it. Sent side by side they read "you need 40%
+  // and have 14%", by which no hand could ever open (the exam, 37 hands).
   const potOdds =
-    hero && toCall !== null && toCall > 0
+    hero && toCall !== null && toCall > 0 && !firstIn
       ? toCall / (winnablePot(hand, hero.id, toCall) + toCall)
       : null
+  const depth = hero && actor === hero.id ? depthFacts(hand, hero, toCall, pot) : null
   const blindPosts = hand.players.flatMap((player) => {
     const position = seatPositions.get(player.id)
     const amount =
@@ -340,6 +467,7 @@ export function describeHand(hand: HandState | null, context: HandContext) {
           playerId: hero.id,
           position: seatPositions.get(hero.id) ?? null,
           holeCards: hero.hole.map(cardToString),
+          holeWords: hand.variant === 'holdem' && !hand.mystery ? holeWords(hero.hole) : null,
           handName: made?.name ?? null,
           // Which hand exactly, and which of the hero's cards are in it: the name
           // alone ("Pair") let the model guess the pair from the hero's own cards.
@@ -351,6 +479,9 @@ export function describeHand(hand: HandState | null, context: HandContext) {
           equityDisplay: formatWinPct(equity),
           lastEquity,
           stack: hero.stack,
+          // What is really in play: the most the hero can lose, and what is left
+          // behind beside the pot. Only on the hero's turn.
+          depth,
           toCall,
           potOdds,
           // Folded round to the hero before the flop: the spot a chart answers.
@@ -425,6 +556,7 @@ export function describeHand(hand: HandState | null, context: HandContext) {
           status: table.status,
           place: table.place,
           scoreHands: table.scoreHands,
+          payout: table.payout ?? null,
         }
       : null,
     brief: brief(hand, {
@@ -548,7 +680,9 @@ function brief(
     parts.push(
       facts.toCall && facts.potOdds !== null
         ? `Your turn: ${facts.toCall} to call, pot odds ${pct(facts.potOdds)}.`
-        : 'Your turn, nothing to call.',
+        : facts.toCall
+          ? `Your turn: first in, ${facts.toCall} to limp.`
+          : 'Your turn, nothing to call.',
     )
   } else if (facts.actor) {
     const position = facts.positions.get(facts.actor)

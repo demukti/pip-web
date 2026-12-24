@@ -3,9 +3,13 @@
 // player meets and not on the seven hands of `coach-spots`.
 //
 //   pnpm coach-exam spots --out DIR [--history FILE] [--sim 300] [--seed 1]
+//                         [--keep-sim OLD/spots.jsonl]
 //       Builds the exam: spots made by hand for each kind of decision, spots
 //       dealt by the real game, and (with --history) every decision in a
-//       player's exported hands. Writes DIR/spots.jsonl. No model call.
+//       player's exported hands. Writes DIR/spots.jsonl. No model call. The
+//       game's own deal is not seeded: to compare with an earlier run, pass its
+//       spots as --keep-sim and the same dealt hands are kept, their
+//       descriptions brought up to date.
 //   pnpm coach-exam ask --out DIR --label NAME [--runs 3] [--style standard]
 //                       [--model ID] [--source sim] [--ids FILE] [--cap 20]
 //       Asks the coach about every spot, `runs` times, through `streamCoach`
@@ -36,6 +40,7 @@ import { calibrate } from './coachExam/calibrate'
 import { check } from './coachExam/check'
 import { historySpots } from './coachExam/history'
 import { scores, writeBatches } from './coachExam/judge'
+import { refresh } from './coachExam/refresh'
 import { dealSpots } from './coachExam/sim'
 import { type Spot, spread } from './coachExam/spot'
 
@@ -104,11 +109,26 @@ async function main() {
     const seed = number('seed', 1)
     const built = builtSpots()
     console.log(`Built by hand: ${built.length}`)
-    const pool = await dealSpots(SIM_VENUES, number('runs', 6), 60, seed, (line) =>
-      console.log(`  ${line}`),
-    )
-    const sim = spread(pool, number('sim', 300))
-    console.log(`Dealt by the game: ${sim.length} kept of ${pool.length}`)
+    // The game's deal is not seeded, so a second run deals other hands. To set
+    // a change beside an earlier run, keep that run's dealt hands and bring
+    // their descriptions up to date (`refresh`).
+    const kept = flag('keep-sim')
+    let sim: Spot[]
+    if (kept) {
+      sim = readFileSync(kept, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Spot)
+        .filter((spot) => spot.source === 'sim')
+        .map(refresh)
+      console.log(`Dealt by the game: ${sim.length} kept from ${kept}`)
+    } else {
+      const pool = await dealSpots(SIM_VENUES, number('runs', 6), 60, seed, (line) =>
+        console.log(`  ${line}`),
+      )
+      sim = spread(pool, number('sim', 300))
+      console.log(`Dealt by the game: ${sim.length} kept of ${pool.length}`)
+    }
     const history = flag('history')
     const mine = history ? historySpots(readFileSync(history, 'utf8'), seed) : []
     if (history) console.log(`From the export: ${mine.length} decisions`)

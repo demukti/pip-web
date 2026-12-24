@@ -21,6 +21,14 @@ interface Row {
   price: number | null
   /** The postflop betting read on whoever made the last bet or raise, if any. */
   bettor: string | null
+  street: string
+  /** What the hero faces after the flop: a bet, a raise or a check-raise. */
+  faced: string | null
+  /** The call ends the betting: nobody acts behind, and the hero or every opponent is all in. */
+  closes: boolean
+  /** The hero acts last after the flop. */
+  last: boolean
+  opponents: number
 }
 
 const BETTING = [
@@ -44,6 +52,14 @@ function rowOf(spot: Spot): Row | null {
     truth: spot.truth,
     price: (hero.toCall ?? 0) > 0 ? hero.potOdds : null,
     bettor,
+    street: spot.hand.street,
+    faced: spot.hand.line.hero?.facing?.type ?? null,
+    closes:
+      spot.hand.line.hero?.behind === 0 &&
+      ((hero.toCall ?? 0) >= hero.stack ||
+        spot.hand.players.every((p) => p.playerId === hero.playerId || p.status !== 'active')),
+    last: spot.hand.line.hero?.actsLast ?? false,
+    opponents: spot.hand.line.liveOpponents,
   }
 }
 

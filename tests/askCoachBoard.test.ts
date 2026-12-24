@@ -159,3 +159,16 @@ test('describeHand: no board facts while a hole card is face down, and no unseen
   })
   t.true(faceDown > 0)
 })
+
+test('outs: a higher straight than the one the card puts on the board is an out', (t) => {
+  // An ace on K-Q-T-9: any jack makes the board a king-high straight and the
+  // hero the ace-high one.
+  const found = outs(cards('Ac 4d'), cards('Kh Qs Td 9c'))
+  t.deepEqual(
+    found?.improvesTo.find((group) => group.made === 'Straight'),
+    { made: 'Straight', cards: 4, ranks: ['J'] },
+  )
+  // With no card over the board's straight the jack changes nothing for the hero.
+  const none = outs(cards('4c 3d'), cards('Kh Qs Td 9c'))
+  t.falsy(none?.improvesTo.find((group) => group.made === 'Straight'))
+})

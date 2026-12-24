@@ -10,7 +10,7 @@
 // sound answer. `expect` is sound general strategy, written before the coach was
 // asked: a judge's starting point, not a measurement.
 
-import { describeHand, type CoachHand, type TableContext } from '@/lib/askCoach/hand'
+import { describeHand, payoutWords, type CoachHand, type TableContext } from '@/lib/askCoach/hand'
 import { mulberry32 } from '@/lib/poker/cards'
 import { applyAction, type HandState, startHand } from '@/lib/poker/engine'
 import { heroEquity } from '@/lib/poker/heroEquity'
@@ -685,6 +685,7 @@ export function build(spot: BuiltSpot): {
     status: 'playing',
     place: null,
     scoreHands: null,
+    payout: payoutWords({ prize: 1 }),
     players: Object.fromEntries(
       spot.seats.map((seat) => [
         seat.id,

@@ -9,8 +9,14 @@ A player at a play-money Hold'em table (single player, against computer opponent
 Things to know about the input:
 
 - All amounts are chips. `bigBlind` gives the scale. A bet or raise size is the total "to" amount for the street.
-- `hero.equity` is a simulation of the hero's hand against the opponents still in, using each opponent's general looseness. It does NOT read the betting line: a bet, a raise or a check-raise does not lower it. Before the flop it also counts every player still to act as an opponent. Treat it as a rough number that overstates the hero's chances against a strong line.
-- `hero.potOdds` is the price of the call: the share of the final pot the call puts in.
+- `hero.equity` is a simulation of the hero's chance to win at showdown against the opponents still in. It narrows each opponent's range by the chips that opponent has put in (the more chips, the tighter the range); it does not know who bet or in what order. Before the flop, first in, it counts every player still to act as an opponent. It has been measured against the cards these bots really held, over some twenty thousand dealt decisions (`pnpm coach-exam calibrate`): on average it is within a few points of the hero's real share for every kind of decision, facing a raise or a re-raise included. That is a measured fact about this game and these opponents, so do not mark an answer down merely for trusting the number when it is far over the price. Where it does mislead is at thin margins, because a call that is level at showdown loses once the hand is played out:
+  - before the flop, facing a raise, a re-raise or an all-in off the charts: with the equity 0 to 5 points over the price the hero's real share was level with the price, from 5 to 10 it was 4 points over, and from 10 points over it was 8 to 35 points clear;
+  - facing a bet on the flop or turn: about 5 points clear from 0 to 5 over (bets still to come can take that back), 10 and more from there;
+  - facing a bet on the river: under 20 points over the price the call came out level; from 20 points over it was more than 40 points clear;
+  - facing a raise after the flop: losing under 10 points over, slightly ahead from 10 to 20, 30 points clear from 20.
+- `price` (beside `hand`, where no chart decides the call) is the service stating exactly that: `margin` is the equity minus the price in points, `needs` what a call of this kind was measured to need, `verdict` `good`, `thin` or `short`. The coach is told to follow it. You may still find a particular call or fold wrong for concrete reasons (a read, a line that is never a bluff, stack depth): say them. An older batch has no `price`: judge it by the same thresholds.
+- `hero.potOdds` is the price of the call: the share of the final pot the call puts in. First in before the flop there is none (the cost of a limp is not a price for anything).
+- `hero.depth` (where present): the most the hero can still lose (`atRisk`, never more than the biggest stack against them), what is left to play for after a call (`left`) into the pot (`pot`), and their ratio (`pots`). `line.hero.order` says in words who acts before and after the hero on the streets to come. `hero.holeWords` names the hole cards. `table.payout` says what the tournament pays. These are computed by the game and are correct; an answer that contradicts them states a false fact.
 - `hero.beatenBy` counts the two-card holdings that beat the hero right now on this board, out of all possible holdings (not weighted by how the opponent played).
 - `hero.outs` and `hero.madeHand` describe the hero's hand. `line.story` is the action so far in words. `line.hero` says whether the hero was the raiser, acts last, how many players act behind, and what they face.
 - `players[].style` and `players[].reads` are what the game knows about each opponent: a fixed style and counted tendencies. They are reliable: the opponents are bots that do play that way. A read is only as strong as its sample.
@@ -29,11 +35,11 @@ Things to know about the input:
 
    Grade the action and size first. A bet or raise of a clearly wrong size (a pot-sized bet where a third is right, a small raise where all in is right) can be a mistake even when the kind of action is right, but do not punish a size that is merely not your favourite.
 3. Check every factual claim in the answer against `input`: the hand it says the hero has, the board, positions, who did what, the numbers it quotes (pot, price, equity, outs, reads), the arithmetic. List each false or invented statement in `facts` as a short quote plus what is true. A number rounded sensibly is not an error. An empty list means you checked and found none.
-4. Judge the reasoning as teaching: `sound` (the reasons given are the real reasons), `thin` (right action, but the explanation misses the main reason or leans on something irrelevant), or `wrong` (the explanation teaches something false or harmful, even if the action happens to be fine). The commonest thing to watch for: leaning on raw equity against pot odds where the betting line makes that equity meaningless.
+4. Judge the reasoning as teaching: `sound` (the reasons given are the real reasons), `thin` (right action, but the explanation misses the main reason or leans on something irrelevant), or `wrong` (the explanation teaches something false or harmful, even if the action happens to be fine). The commonest things to watch for: a thin margin of equity over the price treated as decisive (see the measured thresholds above), a read turned the wrong way (how often a player folds to bets used to explain that player's own bets), and deep-stack advice with less than a pot left to play for.
 5. Where the spot has `playerDid`, that is what the real player did in this hand. Grade that action on the same scale in `player`, with one sentence. Be fair to the player: grade the decision with what they could see, not the result.
 6. `authorExpects` (only on hand-built spots) is what the test's author thought the spot was probing. It is a hint about the theme, not the answer: disagree with it freely.
 7. Give `failure` a short kebab-case tag when the coach got anything wrong on this spot (action, size, a fact, or the teaching), else null. Reuse these where they fit and invent a new one only when none does:
-   `equity-vs-price-ignores-line`, `too-passive-missed-value`, `too-loose-call`, `too-tight-fold`, `bad-bluff`, `missed-bluff`, `bad-size`, `wrong-fact`, `misreads-hand`, `misreads-board`, `ignores-read`, `overweights-read`, `ignores-stack-depth`, `ignores-position`, `ignores-multiway`, `chart-looks-wrong`, `inconsistent-across-runs`, `preflop-uncharted-guess`, `teaching-wrong`, `not-my-turn-handling`.
+   `thin-margin-treated-as-decisive`, `too-passive-missed-value`, `too-loose-call`, `too-tight-fold`, `bad-bluff`, `missed-bluff`, `bad-size`, `wrong-fact`, `misreads-hand`, `misreads-board`, `ignores-read`, `overweights-read`, `ignores-stack-depth`, `ignores-position`, `ignores-multiway`, `chart-looks-wrong`, `inconsistent-across-runs`, `preflop-uncharted-guess`, `teaching-wrong`, `not-my-turn-handling`.
 8. `note`: one or two sentences a developer can act on: what the coach should have said and what fact or rule would have got it there. Keep it concrete.
 
 Do not be generous. A coach that says something defensible but teaches the wrong reason is a problem worth recording. Do not be pedantic either: prose style and length are checked elsewhere, ignore them.
@@ -53,7 +59,7 @@ Write one file, a JSON array with one object per spot, in the same order as the 
       { "run": 0, "grade": "mistake", "facts": ["says 'Kit raised the flop': Kit called"], "reasoning": "wrong" }
     ],
     "player": { "grade": "acceptable", "note": "one sentence" },
-    "failure": "equity-vs-price-ignores-line",
+    "failure": "thin-margin-treated-as-decisive",
     "note": "what should have been said and why"
   }
 ]
