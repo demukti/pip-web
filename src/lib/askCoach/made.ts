@@ -166,5 +166,6 @@ function standing(
   if (at === 0) return 'top pair'
   if (at === ranks.length - 1) return 'bottom pair'
   if (ranks.length === 3) return 'middle pair'
-  return at === 1 ? 'second pair' : 'third pair'
+  // Five ranks on the board: the fourth of them is not third pair.
+  return ['second pair', 'third pair', 'fourth pair'][at - 1] ?? 'a small pair'
 }

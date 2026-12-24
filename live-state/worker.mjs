@@ -65,7 +65,7 @@ async function coach(request, env, ctx, trace) {
         JSON.stringify({
           event: 'ask_coach_answer',
           requestId: trace.requestId,
-          model: COACH_MODEL,
+          model: env.COACH_MODEL || COACH_MODEL,
           firstTextMs: outcome.firstTextMs,
           totalMs: outcome.totalMs,
           inputTokens: outcome.inputTokens,

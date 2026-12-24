@@ -14,12 +14,13 @@ import { ArrowUp, MessageCircleQuestionMark, XIcon } from 'lucide-react'
 import { PlayingCard } from '@/components/PlayingCard'
 import { FOLLOW_UP_MAX, FOLLOW_UPS_MAX } from '@/lib/askCoach/coach'
 import { QUICK_QUESTIONS } from '@/lib/askCoach/questions'
-import { type AskCoachState, askCoach, canReply, followUps } from '@/lib/askCoach/session'
+import { type AskCoachState, canReply, followUps } from '@/lib/askCoach/session'
 import { isHandComplete, legalActions, potSize } from '@/lib/poker/engine'
 import { sound } from '@/lib/sound'
 import { useMoney } from '@/lib/useMoney'
 import { cn } from '@/lib/utils'
 import { useGame } from '@/store/game'
+import { useCoachScope } from './coachScope'
 
 /*
  * The conversation with the coach on one deal: full screen on a phone, so the
@@ -73,7 +74,10 @@ const finePointer = () =>
 
 /** The hand as it stands, small: your cards, the board, the pot and the price. */
 function HandStrip() {
-  const hand = useGame((s) => (s.hand?.variant === 'holdem' ? s.hand : null))
+  // In the review: the hand as it stood before the move asked about.
+  const reviewed = useCoachScope().reviewed?.state
+  const live = useGame((s) => (s.hand?.variant === 'holdem' ? s.hand : null))
+  const hand = reviewed ?? live
   const money = useMoney()
   if (!hand) return null
   const hero = hand.players.find((player) => player.id === 'hero')
@@ -138,7 +142,10 @@ function Answer({ text, advice }: { text: string; advice: boolean }) {
 
 /** The quick questions, behind one small button beside the question box. */
 function QuickQuestions({ disabled, ask }: { disabled: boolean; ask: (q: string) => void }) {
-  if (QUICK_QUESTIONS.length === 0) return null
+  // In the review, what the player did leads the list.
+  const played = useCoachScope().reviewed?.question
+  const questions = played ? [played, ...QUICK_QUESTIONS] : QUICK_QUESTIONS
+  if (questions.length === 0) return null
   return (
     <Menu.Root>
       <Menu.Trigger
@@ -151,7 +158,7 @@ function QuickQuestions({ disabled, ask }: { disabled: boolean; ask: (q: string)
       <Menu.Portal>
         <Menu.Positioner side="top" align="start" sideOffset={8} className="z-[60] outline-none">
           <Menu.Popup className="max-w-[min(20rem,calc(100vw-2rem))] origin-(--transform-origin) rounded-2xl bg-popover p-1 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none transition data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0">
-            {QUICK_QUESTIONS.map((question) => (
+            {questions.map((question) => (
               <Menu.Item
                 key={question}
                 onClick={() => ask(question)}
@@ -181,6 +188,7 @@ export function AskCoachChat({
   answer: Extract<AskCoachState, { hand: number }>
   open: boolean
 }) {
+  const { session } = useCoachScope()
   const [draft, setDraft] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -193,7 +201,7 @@ export function AskCoachChat({
   const send = (words: string) => {
     if (!words.trim() || !open) return
     sound.play('tap')
-    void askCoach.reply(words)
+    void session.reply(words)
     setDraft('')
   }
 
@@ -230,7 +238,7 @@ export function AskCoachChat({
     : 'Ask the coach…'
 
   return (
-    <Dialog.Root open={shown} onOpenChange={(next) => !next && askCoach.closeChat()}>
+    <Dialog.Root open={shown} onOpenChange={(next) => !next && session.closeChat()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-background/60 backdrop-blur-xs transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup
@@ -285,7 +293,7 @@ export function AskCoachChat({
                   type="button"
                   onClick={() => {
                     sound.play('tap')
-                    void askCoach.again()
+                    void session.again()
                   }}
                   className="font-medium text-foreground underline underline-offset-2"
                 >

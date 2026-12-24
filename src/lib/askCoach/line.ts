@@ -47,6 +47,14 @@ export interface LineFacts {
     /** Whether the hero acts after every opponent still in, on each street after the flop. */
     actsLast: boolean
     /**
+     * The same order in words, against each opponent who can still act, by
+     * name: "After the flop you act after Lee (SB) and Kit (BB), and before Mo
+     * (BTN)." Added 2026-12-24: with the boolean alone, false whenever anybody
+     * acts after the hero, the model called the cutoff "out of position
+     * against the blinds" in one preflop answer in twelve (the exam).
+     */
+    order: string
+    /**
      * Opponents still to act behind the hero on this street, should the hero
      * check or call: 0 means the hero's check or call closes the action.
      */
@@ -121,6 +129,7 @@ export function lineFacts(
               ),
             ),
             actsLast: actsLast(hand, heroId),
+            order: orderWords(hand, heroId, positions),
             behind: behind(hand, heroId, actions),
             facing: facing(hand, hero, actions, who),
           }
@@ -142,6 +151,44 @@ function actsLast(hand: HandState, heroId: string): boolean {
     (player, index) =>
       player.id === heroId || player.status !== 'active' || order(index) < order(heroAt),
   )
+}
+
+/** "Lee (SB)", "Lee (SB) and Kit (BB)", "Lee (SB), Kit (BB) and Mo (BTN)". */
+function listed(names: string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+/**
+ * The order after the flop in words, against each opponent who still has a
+ * decision to make (somebody all in has none). The same clockwise order as
+ * `actsLast`. Before the flop it speaks of the streets to come, and of the
+ * players still to act as well as those already in, since any of them may be
+ * the one the hero plays the flop against.
+ */
+export function orderWords(
+  hand: Pick<HandState, 'players' | 'buttonIndex' | 'street'>,
+  heroId: string,
+  positions: ReadonlyMap<string, string>,
+): string {
+  const seats = hand.players.length
+  const at = (index: number) => (index - hand.buttonIndex - 1 + seats * 2) % seats
+  const heroAt = at(hand.players.findIndex((player) => player.id === heroId))
+  const named = (player: HandState['players'][number]) => {
+    const position = positions.get(player.id)
+    return position ? `${player.name} (${position})` : player.name
+  }
+  const others = hand.players
+    .map((player, index) => ({ player, order: at(index) }))
+    .filter(({ player }) => player.id !== heroId && player.status === 'active')
+    .sort((x, y) => x.order - y.order)
+  const before = others.filter((other) => other.order < heroAt).map((other) => named(other.player))
+  const after = others.filter((other) => other.order > heroAt).map((other) => named(other.player))
+  const when = hand.street === 'preflop' ? 'After the flop' : 'On every street from here'
+  if (before.length === 0 && after.length === 0)
+    return 'Nobody else has a decision left in this hand.'
+  if (after.length === 0) return `${when} you act last: after ${listed(before)}.`
+  if (before.length === 0) return `${when} you act first: before ${listed(after)}.`
+  return `${when} you act after ${listed(before)}, and before ${listed(after)}.`
 }
 
 /**

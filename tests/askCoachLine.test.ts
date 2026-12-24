@@ -40,7 +40,14 @@ test('a single-raised pot, the hero the raiser in position, checked to on the fl
     lastAggressor: { playerId: 'hero', position: 'BTN', hero: true, street: 'preflop' },
     streetUnbet: true,
     liveOpponents: 1,
-    hero: { aggressor: true, betOn: ['preflop'], actsLast: true, behind: 0, facing: null },
+    hero: {
+      aggressor: true,
+      betOn: ['preflop'],
+      actsLast: true,
+      order: 'On every street from here you act last: after Two (BB).',
+      behind: 0,
+      facing: null,
+    },
   })
 })
 
@@ -57,6 +64,7 @@ test('a check-raise after the hero’s own bet, and the initiative changing hand
     aggressor: false,
     betOn: ['preflop', 'flop'],
     actsLast: true,
+    order: 'On every street from here you act last: after Two (BB).',
     behind: 0,
     facing: {
       type: 'check-raise',
@@ -74,7 +82,15 @@ test('a limped pot out of position: no raiser, nobody with the initiative, the h
     lastAggressor: null,
     streetUnbet: true,
     liveOpponents: 2,
-    hero: { aggressor: false, betOn: [], actsLast: false, behind: 2, facing: null },
+    hero: {
+      aggressor: false,
+      betOn: [],
+      actsLast: false,
+      // The blinds act first after the flop and the button last, by name.
+      order: 'On every street from here you act after Two (SB), and before One (BTN).',
+      behind: 2,
+      facing: null,
+    },
   })
 })
 
@@ -110,6 +126,7 @@ test('a raise over the hero’s bet from a player who had not checked is a raise
     aggressor: false,
     betOn: ['flop'],
     actsLast: false,
+    order: 'On every street from here you act first: before One (BTN).',
     behind: 0,
     facing: {
       type: 'raise',
@@ -203,4 +220,16 @@ test('a hand with no log tells no story, and nothing in the line looks like a ca
   }
   for (const card of played.community) t.false(encoded.includes(`${card.rank}${card.suit}`))
   t.notRegex(encoded, /"[2-9TJQKA][cdhs]"/)
+})
+
+test('the order after the flop, said before the flop, against the players still to act too', (t) => {
+  // Three-handed, the hero on the button and first in: both blinds act before
+  // the hero on every later street, whoever calls.
+  t.is(line(deal()).hero?.order, 'After the flop you act last: after One (SB) and Two (BB).')
+  // The hero in the big blind, the button and small blind limped in: the small
+  // blind acts first after the flop, the button last.
+  t.is(
+    line(play(deal(1), 'call', 'call')).hero?.order,
+    'After the flop you act after Two (SB), and before One (BTN).',
+  )
 })

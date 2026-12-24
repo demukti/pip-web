@@ -24,6 +24,8 @@ const MADE = [
   'Straight Flush',
 ] as const
 
+const STRAIGHT = MADE.indexOf('Straight')
+
 /** Past this many hole-card classes in one made hand, only the count is sent. */
 export const CLASSES_MAX = 8
 
@@ -101,6 +103,21 @@ export function beatenBy(hole: readonly Card[], board: readonly Card[]): BeatenB
 }
 
 /**
+ * What the board's own pairs make, by `rank7`'s category numbers: nothing, a
+ * pair, two pair, trips, a full house or quads. Any number of cards, so a
+ * three-card flop too, which the evaluator does not take on its own.
+ */
+function boardPairs(board: readonly Card[]): number {
+  const counts = new Map<string, number>()
+  for (const card of board) counts.set(card.rank, (counts.get(card.rank) ?? 0) + 1)
+  const sizes = [...counts.values()].sort((x, y) => y - x)
+  if (sizes[0] === 4) return 7
+  if (sizes[0] === 3) return sizes[1] >= 2 ? 6 : 3
+  if (sizes[0] === 2) return sizes[1] === 2 ? 2 : 1
+  return 0
+}
+
+/**
  * The next cards that move the hero up a made hand, and only where the hero's own
  * cards play: a card that pairs the board for everyone improves nobody. Flop and
  * turn only; null on the river, with no card to come.
@@ -109,6 +126,7 @@ export function outs(hole: readonly Card[], board: readonly Card[]): Outs | null
   if (board.length < 3 || board.length > 4) return null
   const dead = deadMask([...hole, ...board])
   const now = categoryOf(rankHoldem(hole, board))
+  const pairsNow = boardPairs(board)
   const byMade = new Map<number, Card[]>()
   let of = 0
   for (let i = 0; i < 52; i++) {
@@ -116,9 +134,24 @@ export function outs(hole: readonly Card[], board: readonly Card[]): Outs | null
     of++
     const card = CARD_AT[i]
     const next = [...board, card]
-    const made = categoryOf(rankHoldem(hole, next))
-    // The board alone (four or five cards): what every player now has.
-    if (made <= now || made <= categoryOf(rankHoldem([], next))) continue
+    const rank = rankHoldem(hole, next)
+    const made = categoryOf(rank)
+    if (made <= now) continue
+    // The board alone (four or five cards): what every player now has. No out
+    // when the hero gets no more than that, with one exception: a five-card
+    // hand on the board that the hero's own card makes higher. An ace on
+    // K-Q-T-9 makes the ace-high straight with any jack, though the board then
+    // holds a straight of its own (the exam, 2026-12-24: four outs were missing).
+    const shared = rankHoldem([], next)
+    if (made <= categoryOf(shared) && (made < STRAIGHT || rank <= shared)) continue
+    // A card that pairs the board lifts every hand by that pair. Second pair
+    // does become two pair when the king on the board pairs, and so does every
+    // other pair at the table: it is an out only where the hero gains more than
+    // the board gave (a set that fills up). Counting them told the coach that
+    // second pair had fourteen outs (the exam of 2026-12-24); it has five.
+    const pairsTheBoard =
+      board.some((seen) => seen.rank === card.rank) && !hole.some((own) => own.rank === card.rank)
+    if (pairsTheBoard && made - now <= boardPairs(next) - pairsNow) continue
     byMade.set(made, [...(byMade.get(made) ?? []), card])
   }
   const improvesTo = [...byMade]

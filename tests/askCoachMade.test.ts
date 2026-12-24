@@ -70,6 +70,11 @@ test('where a pair stands on the board, in the words a player learns them by', (
     words('Ac 2d', 'Kh 9s 2c'),
     'A pair of twos, bottom pair. Your two (2d) makes the twos. Your ace (Ac) plays only as a kicker.',
   )
+  // Five ranks out: the fourth of them is fourth pair, not third.
+  t.is(
+    words('5c 7d', 'Kh 9s 2c Qd 5h'),
+    'A pair of fives, fourth pair. Your five (5c) makes the fives. Your seven (7d) does not play.',
+  )
   t.is(
     words('9c 7d', 'Kh 9s 2c Qd'),
     'A pair of nines, third pair. Your nine (9c) makes the nines. Your seven (7d) plays only as a kicker.',

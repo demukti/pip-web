@@ -43,6 +43,27 @@ test('the table mounts the button in the panel’s corner and, around the hero�
   t.regex(table, /\{hero && heroMeta && \(\s*<div className="relative">/)
 })
 
+test('the review mounts the coach on the player’s own moves', (t) => {
+  const review = code('src/components/review/ReviewTable.tsx')
+  // The move on screen is the event the step has just played.
+  t.regex(
+    review,
+    /const coach = useReviewCoach\(session, handIndex, record, step - 1, shared \|\| plain\)/,
+  )
+  t.regex(review, /corners=\{coach\.button \? \{ bottomLeft: coach\.button \} : undefined\}/)
+  // The card inside the hero's row, which positions it.
+  t.regex(review, /className=\{cn\('relative flex w-full items-stretch'/)
+  t.regex(review, /\{coach\.card\}/)
+  // The review's own keys (Space, arrows, j, k) stay out of the coach's sheet.
+  t.regex(review, /if \(keysAreTheCoachs\(e\.target\)\) return/)
+  // The hand comes from upstream's own replay of the record, not a second one.
+  t.regex(code('src/lib/askCoach/review.ts'), /stateBefore\(record, eventIndex\)/)
+  // The review's coach is a conversation of its own: never the live table's.
+  const coach = code('src/components/review/ReviewCoach.tsx')
+  t.regex(coach, /new AskCoachSession\(/)
+  t.notRegex(coach, /\baskCoach\b(?!\/)/)
+})
+
 test('Settings mounts the Coach section in the dialog and the screen', (t) => {
   for (const path of [
     'src/components/settings/SettingsDialog.tsx',

@@ -1,5 +1,5 @@
 import test from 'ava'
-import { describeHand, type TableContext } from '@/lib/askCoach/hand'
+import { describeHand, payoutWords, showdownWords, type TableContext } from '@/lib/askCoach/hand'
 import { holeKey } from '@/config/handNames'
 import { classOf, equityVs, nashFor, shoveEv } from '@/lib/drills/shoveRange'
 import { mulberry32, cardToString } from '@/lib/poker/cards'
@@ -255,8 +255,9 @@ test('hero price fields: stack, engine call amount and pot odds on the hero turn
   const preflop = describeHand(deal(), context)!
   t.is(preflop.hero?.stack, 200)
   t.is(preflop.hero?.toCall, 10)
-  // 10 to call into 15: 10 / (15 + 10).
-  t.is(preflop.hero?.potOdds, 0.4)
+  // First in, the 10 is a limp that closes nothing, and the equity beside it
+  // counts every player still to act: no price is sent to set against it.
+  t.is(preflop.hero?.potOdds, null)
   let hand = applyAction(deal(), { type: 'call' })
   const aiTurn = describeHand(hand, context)!
   t.is(aiTurn.hero?.stack, 190)
@@ -497,7 +498,7 @@ test('brief: preflop on the hero turn', (t) => {
   const [a, b] = hand.players[0].hole.map(cardToString)
   t.is(
     describeHand(hand, { ...context, displayedEquity: 0.72 })!.brief,
-    `Hand 1, preflop. You are BTN with ${a} ${b}, 200 behind. Pot 15. Your turn: 10 to call, pot odds 40%. Equity 72%.`,
+    `Hand 1, preflop. You are BTN with ${a} ${b}, 200 behind. Pot 15. Your turn: first in, 10 to limp. Equity 72%.`,
   )
 })
 
@@ -671,6 +672,7 @@ test('hand.table: venue, format, level, status and place, and nothing else', (t)
     status: 'handover',
     place: null,
     scoreHands: null,
+    payout: null,
   })
   const encoded = JSON.stringify(described)
   for (const hidden of ['hiddenSkill', 'hiddenLooseness', '0.937531', 'hidden-form'])
@@ -714,4 +716,77 @@ test('hero.potOdds: a bigger all-in is priced against what the call can win', (t
   const hero = describeHand(hand, context)!.hero!
   t.is(hero.toCall, 80)
   t.is(hero.potOdds, 80 / (90 + 10 + 5 + 80))
+})
+
+test('hero.holeWords: the two cards in words, suited or offsuit', (t) => {
+  const withHole = (first: string, second: string) => {
+    const hand = deal()
+    const cards = [first, second].map((code) => ({ rank: code[0], suit: code[1] }))
+    return {
+      ...hand,
+      players: hand.players.map((player, i) => (i === 0 ? { ...player, hole: cards } : player)),
+    } as HandState
+  }
+  const words = (first: string, second: string) =>
+    describeHand(withHole(first, second), context)!.hero?.holeWords
+  t.is(words('5h', 'Kh'), 'king-five suited')
+  t.is(words('7c', '6d'), 'seven-six offsuit')
+  t.is(words('Ts', 'Td'), 'pocket tens')
+  t.is(words('6s', '6d'), 'pocket sixes')
+})
+
+test('hero.depth: what is really in play, on the hero turn only', (t) => {
+  // The hero has 200 on the button; the blinds started with 150 and 100. The
+  // most that can go in against the hero is the small blind's 150, not 200.
+  const first = describeHand(deal(), context)!
+  t.deepEqual(first.hero?.depth, {
+    atRisk: 150,
+    atRiskBb: 15,
+    left: 140,
+    pot: 25,
+    pots: 5.6,
+    words:
+      'The most you can lose from here is 150 (15 big blinds): nobody left has more than that, whatever your own stack. After a call of 10, 140 is left to play for into a pot of 25: 5.6 pots, which is deep.',
+  })
+  // Not the hero's turn: no depth.
+  const aiTurn = describeHand(applyAction(deal(), { type: 'call' }), context)!
+  t.is(aiTurn.hero?.depth, null)
+  // Facing an all-in the hero covers: the call is for everything that can go in.
+  const shoved = applyAction(applyAction(dealDeep([40, 300, 25]), { type: 'call' }), {
+    type: 'raise',
+    amount: 300,
+  })
+  const facing = describeHand(applyAction(shoved, { type: 'fold' }), context)!
+  t.is(facing.hero?.depth?.left, 0)
+  t.regex(facing.hero?.depth?.words ?? '', /A call of 30 is for everything that can still go in/)
+})
+
+test('payoutWords: winner takes all, the Daily pays second, a bounty table says so', (t) => {
+  t.regex(payoutWords({ prize: 300 }), /^Winner takes all: only first place is paid\./)
+  t.regex(payoutWords({ prize: 1000, runnerUpPrize: 400 }), /second gets about 40% of first/)
+  t.regex(
+    payoutWords({ prize: 9500, bounty: 500 }),
+    /Each player you knock out also pays you a bounty, about 5% of first prize\./,
+  )
+  t.notRegex(payoutWords({ prize: 300 }), /bounty/)
+})
+
+test('showdownWords: strong, medium or weak, from the share of holdings that beat the hand', (t) => {
+  t.is(showdownWords(null), null)
+  t.is(showdownWords({ holdings: 0, of: 1081 }), 'Nothing beats this hand as the board stands.')
+  // Top pair, top kicker on the river: 94 of 990.
+  t.regex(
+    showdownWords({ holdings: 94, of: 990 }) ?? '',
+    /^A strong hand as the board stands: only 9% /,
+  )
+  // Second pair on the turn: 181 of 1035. The hand the coach bet "for value".
+  t.regex(
+    showdownWords({ holdings: 181, of: 1035 }) ?? '',
+    /^A medium hand as the board stands: 17% .* usually a check/,
+  )
+  // King high on the river: 789 of 990.
+  t.regex(
+    showdownWords({ holdings: 789, of: 990 }) ?? '',
+    /^A weak hand as the board stands: 80% .* a bet with it is a bluff/,
+  )
 })

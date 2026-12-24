@@ -60,6 +60,32 @@ test('outs: a card that improves the board for everyone is not an out', (t) => {
   ])
 })
 
+test('outs: a board card pairing is no out for a pair, and is one for a set', (t) => {
+  // Second pair, ace kicker (the exam's turn spot): a king, four or deuce makes
+  // "two pair" for every pair at the table. Only an ace or a nine is the hero's.
+  t.deepEqual(outs(cards('Ah 9s'), cards('Kd 9c 4h 2s')), {
+    cards: 5,
+    of: 46,
+    improvesTo: [
+      { made: 'Three of a Kind', cards: 2, ranks: ['9'] },
+      { made: 'Two Pair', cards: 3, ranks: ['A'] },
+    ],
+  })
+  // A pocket pair under the board: the same, on a three-card flop.
+  t.deepEqual(outs(cards('7c 7d'), cards('Kd 9c 4h'))!.improvesTo, [
+    { made: 'Three of a Kind', cards: 2, ranks: ['7'] },
+  ])
+  // A set fills up when the board pairs: nobody else gains a full house from it.
+  t.deepEqual(outs(cards('9h 9s'), cards('Kd 9c 4h'))!.improvesTo, [
+    { made: 'Four of a Kind', cards: 1, ranks: ['9'] },
+    { made: 'Full House', cards: 6, ranks: ['K', '4'] },
+  ])
+  // A pocket pair, and the board's pair becomes trips: a full house the pair made.
+  t.deepEqual(outs(cards('7c 7d'), cards('Kd Kc 4h'))!.improvesTo, [
+    { made: 'Full House', cards: 4, ranks: ['K', '7'] },
+  ])
+})
+
 test('outs: none on the river, with no card to come', (t) => {
   t.is(outs(cards('9c 8d'), cards('Th Jh Qh 2c 3s')), null)
 })
@@ -132,4 +158,17 @@ test('describeHand: no board facts while a hole card is face down, and no unseen
         t.false(new RegExp(`\\b${cardToString(card)}\\b`).test(facts))
   })
   t.true(faceDown > 0)
+})
+
+test('outs: a higher straight than the one the card puts on the board is an out', (t) => {
+  // An ace on K-Q-T-9: any jack makes the board a king-high straight and the
+  // hero the ace-high one.
+  const found = outs(cards('Ac 4d'), cards('Kh Qs Td 9c'))
+  t.deepEqual(
+    found?.improvesTo.find((group) => group.made === 'Straight'),
+    { made: 'Straight', cards: 4, ranks: ['J'] },
+  )
+  // With no card over the board's straight the jack changes nothing for the hero.
+  const none = outs(cards('4c 3d'), cards('Kh Qs Td 9c'))
+  t.falsy(none?.improvesTo.find((group) => group.made === 'Straight'))
 })

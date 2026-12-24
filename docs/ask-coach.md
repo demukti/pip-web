@@ -74,9 +74,16 @@ Settings says why.
 
 ## The model
 
-`claude-sonnet-5-5`, effort `low`, at most 1024 tokens, with the API's server-side
-refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`).
-Measured on four made-up spots (2026-11-16):
+`claude-sonnet-5-6` since 2026-12-24 (`claude-sonnet-5-5` before), effort `low`, at most
+2048 tokens (1024 until then), with the API's server-side refusal fallback
+(`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). The player chose it
+after [the exam](#the-exam): the same advice, far fewer false statements in the
+explanation, and first words at 2.6 s where Sonnet 5.5 had them at 0.9 s (the card
+shows "Reading the table…" meanwhile, and a chart's advice line still arrives at
+once). `COACH_MODEL` in the Worker's environment overrides the model without a code
+change; set it to `claude-sonnet-5-5` to go back.
+
+The first choice, measured on four made-up spots (2026-11-16):
 
 | Model | First words | Whole answer | Note |
 | --- | --- | --- | --- |
@@ -304,7 +311,9 @@ so a gap is a line there and not a surprise.
 **Known and left alone.** `hero.equity` before the flop counts every player still to
 act as an opponent (`showdownField`, upstream's), so facing a raise it reads low
 against the pot odds; the rules now say so and give the all-in-or-fold question to the
-table. The opening chart's values come from ranges solved with rake, which a
+table. Since 2026-12-24 it is measured ([The price of a call](#the-price-of-a-call)):
+the estimate is within a few points of the truth, and first in no price is sent beside
+it at all. The opening chart's values come from ranges solved with rake, which a
 tournament does not have, so its small pairs are on the tight side (threes fold first
 in with four behind up to 85 big blinds). Both need measuring before they are changed.
 
@@ -404,6 +413,122 @@ cannot claim the table has noticed a pattern or prescribe a play to fix a histor
 does not have. A balanced-play idea (checking a strong hand sometimes) is given as
 general advice.
 
+## The price of a call
+
+Until 2026-12-24 the call rule was one sentence: "hero.equity against hero.potOdds
+decides calls". The model applied it to the point: 48% against a 47.5% price was a
+call for a whole stack. The exam ([The exam](#the-exam)) put 28 wrong actions down to
+a thin margin treated as decisive, the largest single cause of bad advice.
+
+The estimate itself is good. `pnpm coach-exam calibrate` deals hands at eight venues
+and sets the equity the coach is sent beside the hero's real share against the cards
+the bots hold (two runs, about 20,000 decisions). It is within a few points of the
+truth for every kind of decision, a re-raise included: `heroEquity` narrows each
+opponent's range by the chips that opponent has put in (`opponentSelectivity`). What
+was wrong was treating any margin as enough. The hero's real share over the price, by
+how far the estimate was over it:
+
+| Call | 0 to 5 over | 5 to 10 | 10 to 20 | 20 and more |
+| --- | --- | --- | --- | --- |
+| Before the flop, off the charts (2,272 decisions) | level | +4 | +8 to +14 | +19 to +34 |
+| A bet on the flop or turn (813) | +5 | +11 | +15 | +24 to +49 |
+| A bet on the river (133) | level, 0 to 20 over (67) | | | +44 |
+| A raise after the flop (148) | slightly losing, 0 to 10 over (36) | | +8 (33) | +30 |
+
+Level at showdown loses once the hand is played out, so the service states the verdict
+as a fact (`live-state/price.mjs`, `priceFor`): `price: { margin, needs, verdict, why }`
+beside the hand, wherever the hero has a call to make and no chart already answers it.
+`verdict` is `good`, `thin` (over the price, not by enough) or `short`, taken from the
+exact margin (9.7 points is not 10). `needs` by kind of call (`NEEDS`):
+
+| Kind | Needs | Why that number |
+| --- | --- | --- |
+| Before the flop, one raise, the hero's call closes the betting | 10 | Level under 5, +4 from 5 to 10 |
+| Before the flop, a re-raise | 20 | The same estimate is 4 to 7 points clear at 10 to 15 over; the player's own judged mistakes were calls of re-raises at 9 to 16 over |
+| Before the flop, the raiser is all in, or a call leaves under a quarter of a pot behind (`ALL_IN_POTS`) | 5 | No later street is left to lose more on. Asked for the re-raise's 20, the model folded ace-king to an all-in of 25 big blinds at 64% against 45%. Played out, such calls won from the price up (+2.1 ± 1.9 at 0 to 5 over, 30 calls) and lost under it |
+| A bet on the flop or turn, with a draw of eight outs or more (`DRAW_OUTS`) | 0 | A draw wins more bets when it lands. Asked for 5, the model folded an open-ended straight draw at 2.5 to 1 with six pots behind |
+| A bet on the flop or turn, any other hand | 5 | A made hand with few outs pays more bets when it is behind. Asked for nothing, the model called a second barrel with third pair and a re-raiser's bet with an underpair |
+| A bet on the river | 20 | Level under 20 |
+| A raise after the flop | 20 | Losing under 10, slightly ahead to 20 |
+
+**No price before the flop with players still to act.** `hero.equity` counts every
+player behind as an opponent, so on the button against one raise it is a three-way
+number and reads low: pocket tens came out "short" and the model folded them. There the
+message carries no `price` and the rules say the number is not a verdict on the call.
+
+**`price.allIn`.** Against one raise, with a raise allowed, at most 15 big blinds at
+risk (`SHORT_BB`), chips left after a call and the equity 20 points or more over the
+price, the fact adds a sentence: the play is all in. The rules already said so, and the
+model called with ace-queen at ten big blinds.
+
+The rules tell the model what each verdict means. Good is a call or, with a strong
+hand, a raise. Thin is a fold against a re-raise, against a raise after the flop, on
+the river without a read that this opponent bluffs, and on the flop or turn with a made
+hand that has few outs; before the flop against one raise it is a call with a pair or a
+suited hand when more than about five pots are left or the hero acts last, and a fold
+with an offsuit hand acting first. Short is a fold, except a draw of eight outs or more
+with over two pots left. The first version of these rules (thin is "close") was read as
+a fold everywhere: seven-six suited closing the betting in the big blind at 8 over, an
+open-ended straight draw on the flop. The thresholds are measured against these bots; a
+harder field would need them measured again.
+
+**Played out.** A share at showdown is not chips, so `pnpm coach-exam calibrate
+--played` makes the hero call the first priced call of each dealt hand and plays the
+hand to its end: the result in big blinds, against the nothing a fold costs (6,975
+calls, 2026-12-24). It bears the thresholds out and moves none of them:
+
+| Call | Under the bar | Over it |
+| --- | --- | --- |
+| A re-raise, offsuit hand | 0 to 10 over: -3.5 ± 4.7 (41). 10 to 20: -0.8 ± 2.5 (81) | 20 to 30: +5.3 ± 2.1 (82) |
+| One raise, closing the betting | 0 to 10 over: -0.5 ± 0.4 (622) | 10 to 20: +1.1 ± 0.6 (524) |
+| One raise, players still to act, equity under the price | -1.1 to -1.8 (1,827); suited hands level, offsuit -1.3 to -2.0 | |
+| A bet on the flop or turn | -10 to +20 over: level, every bin within one standard error of nothing (602) | 20 and more: +5.1 ± 1.1 (284) |
+| A raise after the flop | 0 to 10 over: -14 ± 8 (9). 10 to 20: -2.2 ± 6.4 (18) | 20 and more: +5.8 ± 4.3 (39) |
+| A bet on the river | 0 to 20 over: +3.4 ± 2.4 (25), too few to move the bar | 20 and more: +13.2 ± 2.8 (31) |
+
+A thin call against one raise is worth half a big blind either way, so what the rules
+say about it (a pair or a suited hand with chips behind calls) is convention and not a
+measured edge: suited hands at 0 to 10 over did no better than offsuit ones (-0.9 ± 0.8
+against -0.4 ± 0.4). The hero's later streets are played by the game's own bot, which a
+person with a coach need not match.
+
+**`hero.showdown`** (`showdownWords`, `src/lib/askCoach/hand.ts`) says in a sentence how
+the hand stands against every possible holding: strong under 12% of holdings ahead,
+medium under 35%, weak from there. The betting rules used to give the model a threshold
+on `hero.beatenBy` to apply itself; without one it bet medium hands "for value" (ace-four
+playing a double-paired board). It is a sorting of the count, not a likelihood, and the
+rules keep saying so.
+
+With it came four facts the model had been working out for itself, and getting wrong
+(`src/lib/askCoach/hand.ts`, `line.ts`, 2026-12-24):
+
+- **`hero.depth`:** the most the hero can still lose (`atRisk`, never more than the
+  biggest stack left against the hero), what is left to play for after a call (`left`)
+  into the pot (`pot`), their ratio (`pots`), and the same in a sentence (`words`). The
+  judges found deep-stack advice with less than a pot behind on 57 hands, the hero's
+  whole stack given as the risk against a short stack on 28, and "calling puts you all
+  in" with chips left on 24. The rules add a depth rule: under one pot left there is
+  no pot to control.
+- **`line.hero.order`:** who acts before and after the hero on the streets to come, by
+  name, on every hand: "After the flop you act after Lee (SB) and Kit (BB), and before
+  Mo (BTN)." `actsLast` is false whenever anybody acts behind, and from it the model
+  called the cutoff "out of position against the blinds" (59 hands).
+- **`hero.holeWords`:** "king-five suited", "pocket tens". From the card codes the model
+  mislabelled suited and offsuit hands (11 hands).
+- **`table.payout`:** what the tournament pays, from the venue's prizes (`payoutWords`).
+  Nearly every table is winner-take-all, and the coach argued for folding "to survive"
+  (12 hands).
+
+And one fact was taken away: first in before the flop, `hero.potOdds` is null and the
+brief says "first in, 10 to limp". The cost of a limp beside an equity counted against
+every player still to act read "you need 40% and have 14%", by which no hand could
+open (37 hands).
+
+What it costs: the rules grew from about 11,500 to 17,900 characters (the reads, the
+betting reasons and the call rule were rewritten at the same time), which the cache
+carries (3,680 tokens became 5,619), and the hand by about 300 tokens. See [The exam](#the-exam) for what it did to
+the answers and to the wait.
+
 ## Betting after the flop (the rules)
 
 Until 2026-11-28 the only decision rule the model had was the call rule, equity against
@@ -423,9 +548,8 @@ is tuned to how they fold):
   a bluff or semi-bluff (better hands fold, and the story is credible: initiative, a
   board that fits the raiser's range, few opponents, a weak line from them, reads that
   do not say they never fold), or protection. With no reason, check.
-- Medium hands (second pair, a weak kicker, an underpair, top pair facing a raise, a
-  hand roughly a fifth or more of holdings already beat, by `hero.beatenBy`) are
-  usually a check: pot control, let a weaker hand bluff, keep a call open. One bet for
+- Medium hands (second pair, a weak kicker, an underpair, top pair facing a raise;
+  since 2026-12-24 `hero.showdown` says which) are usually a check: pot control, let a weaker hand bluff, keep a call open. One bet for
   value against a caller is fine; a second barrel needs its own reason, and a good
   equity number alone is not one.
 - The preflop raiser's continuation bet against one caller on a board that fits the
@@ -570,6 +694,43 @@ screen: Safari lays the keyboard over the page without resizing it, so a sheet s
 to the screen would put the question box under the keys. The box's text is 16px, or
 iOS zooms the page in on focus.
 
+## On a reviewed hand
+
+The same button, card and sheet sit in upstream's review (`/game/review`, docs/review.md)
+on every move of your own, so a hand from last night can be asked about as it could at
+the table. Nothing of the review is copied: the hand comes from upstream's record of it.
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| The decision | `src/lib/askCoach/review.ts` | `reviewableState` deals the hand again up to your move with upstream's `stateBefore` (the real engine); `reviewedDecision` hands that state to `describeHand`, so the coach is told the hand in the same words as live. `tests/askCoachReview.test.ts` holds the two descriptions equal over 60 dealt hands |
+| The conversation | `src/components/review/ReviewCoach.tsx` | An `AskCoachSession` of its own (never the live table's), keyed by hand and move. The hand is described when you ask, not on every step |
+| The scope | `src/components/table/coachScope.ts` | A context naming which conversation the button, card and sheet speak for. Nothing provides it at the table (the default is the live one); the review provides its own, with the state the sheet pins and the quick question |
+| The mount | `ReviewTable.tsx` (upstream's) | Three small edits: the button in `HeroPanel`'s `corners`, the card inside the hero's row, and the review's keys kept out of the coach's sheet |
+
+**What the coach is asked** is "What should I do here?", as live, without what you then
+did, so the advice is its own and not a comment on your move. What you did is the first
+quick question in the sheet ("I called 18 here. Was that a mistake?", `playedQuestion`),
+and the review's own grade stays on screen above the card: two opinions, side by side.
+
+**What a record does not hold** is filled in, and each is a known difference from live:
+
+- the equity: estimated again, seeded by hand and move so the same decision always
+  describes the same (a follow-up sends the hand again only when it changed);
+- an opponent's style: the cast character's at this venue in their usual form, matched
+  by name (the form of the night is not recorded); none at a table of your own making
+  or in a multiplayer room, where the seats are people;
+- the reads: the career record as it stands today, later hands included. The bots do not
+  change, so it is a longer count of the same player;
+- the run: always "playing", never the session's end.
+
+**Not offered** on anybody else's move, in somebody else's game (`session.owner`), on a
+shared hand or a plain playback, on a hand that cannot be dealt again faithfully
+(`stateBefore` returns null: an old record without its deal, a mystery hand), and
+signed out. Stepping to another move drops the answer, as acting does at the table.
+
+**Known rough edge:** the coach is not told the hand is over, so a follow-up can end
+with advice for the streets to come ("play carefully from here").
+
 ## Setup
 
 From the repository root, in your own terminal (never paste a key into chat).
@@ -645,6 +806,95 @@ before that, the ChatGPT era wrote `pip_live_request` and `pip_live_coach`.
 A slow answer: compare `firstTextMs` (the model) with the request's `ms` (the service
 until the answer started). The browser's own timing is in DevTools → Network.
 
+## The exam
+
+`pnpm coach-exam` (`scripts/coach-exam.ts`, `scripts/coachExam/`) puts several hundred
+hands to the coach through `streamCoach` itself, so a change to the rules, the facts or
+the model is judged on the range of decisions a player meets. `coach-spots` is its
+first seven hands.
+
+| Step | What it does |
+| --- | --- |
+| `spots` | Builds the hands: 48 made by hand for kinds of decision, hands dealt by the real game at eight venues, and with `--history` every decision in a player's exported hands. No model call. The game's own deal is not seeded, so to compare with an earlier run pass its file as `--keep-sim`: the same hands, their descriptions brought up to date (`refresh.ts`) |
+| `ask` | Asks the coach about each, up to three times (billable). Keeps a spend ledger with a cap, and carries on where it stopped. `--model` sets `COACH_MODEL`, which the Worker also reads from its environment |
+| `check` | What needs no judge: a legal action, the chart followed, the same advice each time, the length kept, no field names |
+| `batches`, `scores` | Whether the advice is good poker is a judge's question. `batches` writes a dozen hands a file with the input word for word; two judges who do not see each other grade each (`JUDGING.md` is their brief), and `scores` adds the verdicts up |
+| `calibrate` | No model: sets the equity beside the bots' real cards, and with `--played` plays each call out for its result in big blinds ([The price of a call](#the-price-of-a-call)) |
+
+The hands and answers are a player's own, so they stay under `private/exam`
+(gitignored). The key is `ANTHROPIC_API_KEY` in `live-state/.dev.vars`
+(`.dev.vars.example` names it), from a Console workspace with its own spend limit,
+never the live Worker's secret.
+
+### What it found (2026-12-24)
+
+The coach as it was (Sonnet 5.5, Teach me) on 753 hands, each judged twice: the advised
+action a mistake by both judges on 26 (3.5%) and by one on 23; advice written from a
+chart wrong on none of 106; advice the model chose before the flop wrong on 15 of 197,
+a re-raise after the hero's own raise on 10 of 47. A false statement in the explanation
+on 71% of hands by either judge. 1,595 of 1,669 answers over the Teach me length (a
+median of nine sentences, six allowed). The false statements sorted into 47 kinds by
+cause; the largest were facts the model worked out for itself, and each became a fact
+in the message or a rule ([The price of a call](#the-price-of-a-call)).
+
+### Before and after
+
+The same 171 hands (the 48 built by hand, the 27 dealt hands whose advice a judge had
+called wrong, and 96 dealt hands at random), three answers each, the same brief for
+the judges:
+
+| | Sonnet 5.5 before | Sonnet 5.5 after | Sonnet 5.6 before | Sonnet 5.6 after |
+| --- | --- | --- | --- | --- |
+| Action a mistake, both judges | 9 | 1 | 8 | 1 |
+| Action a mistake, one judge | 14 | 9 | 7 | 6 |
+| Answers graded a mistake | 10% | 3% | 6% | 1% |
+| A false statement, either judge (hands) | 85% | 75% | 21% | 9% |
+| False statements per answer | 0.65 | 0.55 | 0.09 | 0.03 |
+| Reasoning sound | 54% | 67% | 79% | 93% |
+| Over the Teach me length (of 469 answers) | 447 | 306 | 0 | 0 |
+| Hands where the three answers advise differently | 0 | 6 | 16 | 15 |
+| First words, model-written advice (median, p90) | 0.83 s, 1.08 s | 0.92 s, 1.08 s | 2.37 s, 3.73 s | 2.61 s, 3.99 s |
+| Whole answer (median) | 3.6 s | 3.3 s | 4.1 s | 4.4 s |
+| Cost an answer | 0.67 cents | 0.74 cents | 0.86 cents | 0.97 cents |
+
+(Sonnet 5.6 "before" was judged with the first brief, which marked answers down for
+trusting the equity; the other three columns share the corrected one.) It took three
+rounds. The first (the price as a fact, depth, order, payout) fixed seven wrong actions
+and made seven: "thin" was read as a fold everywhere, and without a threshold on
+`hero.beatenBy` medium hands were bet for value. The second (the thin rule by kind of
+call, no price with players still to act, `hero.showdown`, the all-in note) left three,
+two of them all-in calls held to a re-raise's 20 points; the third (`shove`) fixed
+those, re-judged on the three hands it touches. What both judges still call wrong on
+Sonnet 5.5: a value bet with two pair counterfeited on the river.
+
+**The model.** `COACH_MODEL` is `claude-sonnet-5-6` from here. With the same rules it
+says a false thing in one answer of thirty where 5.5 does in one of two, keeps the
+length, and is no better on the action; it thinks before it answers and cannot be told
+not to, so the first words come at 2.6 s where 5.5 has them at 0.9 s. That trade was the
+player's to make, and they took it (2026-12-24). It also advises differently between
+asks on more hands (15 of 171 against 6). `MAX_TOKENS` is 2048 so that either model fits: at 1024, 5.6's
+thinking cut four answers of 469 short and left one empty; at 2048, none.
+
+**The wait.** The longer rules and hand cost Sonnet 5.5 about 0.09 s on the median
+first word (0.83 s to 0.92 s; the ninetieth percentile did not move) and a tenth more
+an answer. The whole answer is quicker than before, because it is shorter.
+
+**Open.** From the judges' notes on the last round, none fixed: Teach me still runs to
+seven sentences on Sonnet 5.5 two answers in three; a chart line that offers two plays
+("Call or fold.") leaves the model to pick and it picks differently between runs; a
+passive player's pot-sized river bet is called because the price says good (the equity
+does not know who bet); the medium-hand rule now checks some hands worth a bet (a pair
+with a flush draw, a pair with one pot left); the raise over limpers is sized too
+small; and the board playing on the river has no fact of its own.
+
+### A player's own hands
+
+`spots --history <export>` adds every decision in an exported hand history, with what
+the player did, and the judges grade that too. It is a list of judged mistakes by date
+with the coach's advice beside each, not an average: for the first export it was run
+on, the coach as it was advised the same play on 9 of the player's 15 judged mistakes,
+and after the fixes on one.
+
 ## Keeping up with upstream
 
 The fork was cut at upstream `v1.49.4` (`065156f`). In a fresh clone:
@@ -654,20 +904,23 @@ git remote add upstream https://github.com/playpip/pip-web.git
 git fetch upstream --tags
 ```
 
-The coach's own files (`live-state/`, `src/lib/askCoach/`, `AskCoach.tsx`,
-`AskCoachSection.tsx`, `tests/askCoach*.test.ts`, `scripts/coach-chart.ts`, `scripts/coach-short.ts`,
-`deploy-pip-tutor.yaml`, this doc and `docs/archive/`) do not exist upstream. A merge can conflict only here:
+The coach's own files (`live-state/`, `src/lib/askCoach/`, `AskCoach.tsx`, `AskCoachChat.tsx`,
+`coachScope.ts`, `review/ReviewCoach.tsx`, `AskCoachSection.tsx`, `tests/askCoach*.test.ts`, `scripts/coach-chart.ts`, `scripts/coach-short.ts`,
+`scripts/coach-exam.ts`, `scripts/coachExam/`,
+`deploy-pip-tutor.yaml`, this doc and `docs/archive/`) do not exist upstream. Upstream
+files the fork changes, where a merge can conflict:
 
 | File | Change |
 | --- | --- |
 | `src/components/AppBoot.tsx` | `startAskCoach()`, stopped on unmount |
 | `src/components/table/Table.tsx` | `coachButton` in the `HeroPanel` corners (`bottomLeft`, phone and desktop); the hero's row wrapped in `<div className="relative">` holding `<AskCoachCard>`; `revealAll` via `showsHoleCards` |
+| `src/components/review/ReviewTable.tsx` | `useReviewCoach(…)`; `coach.button` in the `HeroPanel` corners; the hero's row made `relative` and holding `{coach.card}`; `keysAreTheCoachs` in the key handler ([On a reviewed hand](#on-a-reviewed-hand)) |
 | `src/components/settings/SettingsDialog.tsx`, `SettingsScreen.tsx` | `<AskCoachSection />` |
 | `src/components/ui/segmented.tsx` | `min-w-0` on each option, so its own `truncate` can work: without it a long label widened its option past the track (the length picker on a 320px phone). A fix upstream can take as it is |
 | `src/store/game.ts` | `buildHandRecord` reveals by `showsHoleCards` (no coach code) |
 | `src/lib/poker/engine.ts`, `tests/engine.test.ts`, `tests/spectate.test.ts` | `showsHoleCards`, its tests, and the spectate test's matching regex |
 | `.github/workflows/deploy-cloudflare-pages.yaml` | Gated to `playpip/pip-web` |
-| `package.json`, `pnpm-lock.yaml` | `@anthropic-ai/sdk`; the `coach-chart` and `coach-short` scripts |
+| `package.json`, `pnpm-lock.yaml` | `@anthropic-ai/sdk`; the `coach-chart`, `coach-short`, `coach-spots` and `coach-exam` scripts |
 | `.gitignore` | `/private/` (source ranges for the chart) |
 | `knip.json` | `live-state/worker.mjs` entry |
 | `.env.example` | `NEXT_PUBLIC_ASK_COACH_URL` |
@@ -678,8 +931,9 @@ The coach also reads upstream code it does not change: `table.ts` reads the game
 `evaluateHand`, `handPhrase` and `ordinal`, and for the first-in spot `firstInSpot`,
 `holeKey` and the shove chart's `nashFor`, `shoveEv` and `classOf`; `line.ts` uses the
 AI's own `preflopAggressor` and `checkRaised` (`lib/poker/ai/line.ts`). The type check catches a renamed field.
+`review.ts` uses the review's `stateBefore` and `HERO_ID`.
 `tests/askCoachHooks.test.ts` fails the gate if a merge drops the `AppBoot` wiring, the
-table or Settings mounts, puts coach code into the game store, or changes how
+table, review or Settings mounts, puts coach code into the game store, or changes how
 `PlayerDialog` derives reads. It reads source, so after a merge still ask the coach once.
 
 ## Taking it upstream
@@ -714,4 +968,6 @@ who pays (docs/membership.md already lists coaching among what the membership se
 | Automated, 2026-11-29, who still acts | 133 pass with the 1 added (full gate 1,972). `askCoachLine` (1 more): `behind` across a hand with five seats, the hero under the gun: 4 before the flop with the big blind's option counted; 1 on the flop once the big blind has checked to the hero with one player still behind; 0 facing a bet that the player behind has already called; 1 again on the turn. The dry harness shows the multiway spot at `behind: 2`, the heads-up spots at 0. The rules are 8,900 characters, still one cached block |
 | Automated, 2026-12-06, short stacks | 145 pass with the 12 added (`askCoachShort`). The tables whole, and solved again they come out as stored. Rule 1 swept over every seat, hand and stack from 3 to 15, six-handed and heads-up: a firm fold only where the deeper chart does not clearly play the hand (heads-up at fourteen big blinds the button's firm folds fall from half its hands to under a tenth). Rule 2 swept from 15 to 100 big blinds in half steps: no firm play next to a firm fold. The reshove table swept over every pairing, hand and half big blind from 6 to 25: an all-in that wins is never a fold, one that loses is never advised, a firm fold needs the deep chart too. The three hands of the tournament dealt on the real engine. Each sweep was checked to fail with its rule taken out |
 | By the real model, 2026-12-06, before and after | A local key, `streamCoach` itself, 17 spots at 10, 15, 17, 20 and 25 big blinds, no styles or reads sent. Before (two answers a spot): facing a raise, no all-in in 80 answers; 7-7 in the small blind, A-Q in the cutoff: call at every depth; A-J on the button: fold; heads-up Q-7 a fold at 15 and a limp at 10, 17 and 20. After (one a spot): those three all in from 10 to 20, K-T suited in the big blind "All in or call.", Q-7 heads-up "Limp or fold." and the model limps, twos on the button against a raise at 20 "Call or fold." and it split between the two. No answer said a chart had no entry |
-| Unverified | **The Worker's own answers** to the spot harness: `pnpm coach-spots` with a key at the two commits, about 15 cents, is the only check of the model as the product calls it (bare system prompt, no tools, the cache). The notes as the model applies them (Teach me ran to seven sentences once, one over its six), a refused API key, the rate limit as the player sees it, the bulb on a real phone (touch); follow-ups against the real model, the sheet on a real iPhone with the keyboard and dictation open (the visual-viewport sizing), and the sheet in Firefox and Safari |
+| By the real model, 2026-12-24, the exam | `streamCoach` itself with a local key from a workspace of its own, about 35 dollars in all: 753 hands for the baseline, then 171 of them three times over at each of three rounds of fixes, on Sonnet 5.5 and 5.6, each hand graded by two judges who do not see each other (Claude Code subagents, one on Opus). Results in [The exam](#the-exam). `askCoachPrice` (6 tests) holds the verdict for each kind of call; the gate passes with 2,398 tests. Not deployed: the live Worker still runs the rules of 2026-12-06 |
+| Automated and by hand, 2026-12-25, the coach on a reviewed hand | `askCoachReview` (5 tests): over 60 hands dealt on the engine and recorded as the store records them, every decision of the hero rebuilt from the record is described exactly as the live state was; nobody else's cards and no later board card in it; the same every time; null for other players' moves, board events, somebody else's session and hands that cannot be dealt again; the table context (venue, styles, today's reads, payout, the blind level, always "playing"); the quick question's words. `askCoachHooks` (1 more): the mount in `ReviewTable.tsx`. By hand: a local dev build in headless Chrome at 390×844 (touch) and 1280×800, a saved session of four dealt hands at the Pub, and a local stand-in for `/coach` running `streamCoach` itself on the real model. The bulb showed on the hero's five moves of hand one and on no other step; a tap asked once (the hand sent as before the move: pot 27, to call 18, no opponent's card, status playing) and the card answered over the hero's row with the review's own grade above it; Reply opened the sheet with the hand pinned as it stood; the quick questions led with "I called 18 here. Was that a mistake?" and it was answered in the conversation; j, Space, k and the arrows typed into the box left the review on its step; stepping on dropped the answer and stepping back showed a fresh bulb. At desktop width, by keyboard alone: A asked, Q opened the sheet, Esc closed it and then the card, ↓ went to the next hand with nothing carried over. Not done: a real phone, the deployed Worker, a multiplayer room's review |
+| Unverified | The notes as the model applies them (Teach me ran to seven sentences once, one over its six), a refused API key, the rate limit as the player sees it, the bulb on a real phone (touch); follow-ups against the real model, the sheet on a real iPhone with the keyboard and dictation open (the visual-viewport sizing), and the sheet in Firefox and Safari |
