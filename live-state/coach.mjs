@@ -202,7 +202,9 @@ export function streamCoach(env, hand, prefs = coachPrefs(null), signal = null, 
   const send = (value) => writer.write(encoder.encode(line(value)))
   const lead = thread.length === 0 ? leadFor(hand) : null
   const stream = client.beta.messages.stream({
-    model: COACH_MODEL,
+    // COACH_MODEL in the environment asks another model the same question: how
+    // the exam compares models (scripts/coach-exam.ts). Unset, as deployed.
+    model: env.COACH_MODEL || COACH_MODEL,
     max_tokens: MAX_TOKENS,
     output_config: { effort: 'low' },
     system: coachSystem(prefs),
