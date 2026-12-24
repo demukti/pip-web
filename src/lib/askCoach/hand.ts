@@ -144,6 +144,27 @@ export function holeWords(hole: HandState['players'][number]['hole']): string | 
 }
 
 /**
+ * Where the hand stands against every possible holding, in words, from the
+ * count in `beatenBy`. The rules used to carry the test themselves ("any hand
+ * that roughly a fifth or more of holdings already beat" is a medium hand), and
+ * the model recited the fraction to the player or took it for how often the
+ * opponent was ahead. Taking the test out without stating its result made the
+ * model bet second pair, and a hand playing the board, "for value" (the exam of
+ * 2026-12-24, second pass). So the game says which it is.
+ */
+export function showdownWords(beaten: { holdings: number; of: number } | null): string | null {
+  if (!beaten || beaten.of === 0) return null
+  const share = beaten.holdings / beaten.of
+  const part = `${Math.max(1, Math.round(share * 100))}%`
+  if (beaten.holdings === 0) return 'Nothing beats this hand as the board stands.'
+  if (share < 0.12)
+    return `A strong hand as the board stands: only ${part} of all possible holdings beat it, so worse hands can call a bet.`
+  if (share < 0.35)
+    return `A medium hand as the board stands: ${part} of all possible holdings beat it, and those are the hands that call a big bet or raise. It often wins a pot that is checked down, so it is usually a check, or a small bet against a player who calls with worse.`
+  return `A weak hand as the board stands: ${part} of all possible holdings beat it. It rarely wins a showdown unimproved, so a bet with it is a bluff, judged on how often they fold, and a call with it needs a draw.`
+}
+
+/**
  * How deep the hand is from here, so the model does no subtraction: the most
  * the hero can still lose, and what is left to play for beside the pot, now and
  * after a call. Chips over the biggest stack left against the hero are not in
@@ -490,6 +511,8 @@ export function describeHand(hand: HandState | null, context: HandContext) {
           facing,
           // After the flop: what beats the hand now, and the cards that improve it.
           beatenBy: board?.beatenBy ?? null,
+          // The same count as a judgement in words: strong, medium or weak.
+          showdown: showdownWords(board?.beatenBy ?? null),
           outs: board?.outs ?? null,
         }
       : null,

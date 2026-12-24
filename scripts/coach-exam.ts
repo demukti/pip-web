@@ -20,9 +20,11 @@
 //       What can be checked without a judge: a legal action, the charts
 //       followed, the same advice each time, the length kept, no field names.
 //       Writes DIR/checks-NAME.json and prints the counts.
-//   pnpm coach-exam calibrate --out DIR [--runs 12] [--seed 5]
+//   pnpm coach-exam calibrate --out DIR [--runs 12] [--seed 5] [--played]
 //       No model, no cost: deals hands and sets the equity the coach is sent
 //       beside the hero's real share against the cards the opponents hold.
+//       With --played the hero is instead made to call every priced call and
+//       the hand is played out: what calling won or lost, in big blinds.
 //   pnpm coach-exam batches --out DIR --label NAME [--size 12] [--keep 8]
 //       Whether the advice is good poker is a judge's question. This writes
 //       what two judges read, a dozen spots a file, under DIR/judge/NAME.
@@ -36,7 +38,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ask } from './coachExam/ask'
 import { builtSpots } from './coachExam/built'
-import { calibrate } from './coachExam/calibrate'
+import { calibrate, played } from './coachExam/calibrate'
 import { check } from './coachExam/check'
 import { historySpots } from './coachExam/history'
 import { scores, writeBatches } from './coachExam/judge'
@@ -93,15 +95,18 @@ async function main() {
   mkdirSync(out, { recursive: true })
 
   if (command === 'calibrate') {
+    const forceCalls = args.includes('--played')
     const pool = await dealSpots(
       SIM_VENUES,
       number('runs', 12),
       60,
       number('seed', 5),
       (line) => console.log(`  ${line}`),
-      true,
+      !forceCalls,
+      forceCalls,
     )
-    calibrate(pool, out)
+    if (forceCalls) played(pool, out)
+    else calibrate(pool, out)
     return
   }
 

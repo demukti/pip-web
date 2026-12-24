@@ -5,7 +5,13 @@
 // game itself uses, from what the stored description already holds.
 import { VENUES } from '@/config/venues'
 import { outs } from '@/lib/askCoach/board'
-import { type CoachHand, depthFacts, holeWords, payoutWords } from '@/lib/askCoach/hand'
+import {
+  type CoachHand,
+  depthFacts,
+  holeWords,
+  payoutWords,
+  showdownWords,
+} from '@/lib/askCoach/hand'
 import { orderWords } from '@/lib/askCoach/line'
 import { cardFromString } from '@/lib/poker/cards'
 import type { HandState } from '@/lib/poker/engine'
@@ -55,6 +61,7 @@ export function refresh(spot: Spot): Spot {
       depth: turn ? depthFacts(hand, me, hero.toCall, described.pot) : null,
       potOdds: firstIn ? null : hero.potOdds,
       outs: hero.outs ? outs(me.hole, board) : hero.outs,
+      showdown: showdownWords(hero.beatenBy),
     },
     line: {
       ...described.line,

@@ -1,5 +1,5 @@
 import test from 'ava'
-import { describeHand, payoutWords, type TableContext } from '@/lib/askCoach/hand'
+import { describeHand, payoutWords, showdownWords, type TableContext } from '@/lib/askCoach/hand'
 import { holeKey } from '@/config/handNames'
 import { classOf, equityVs, nashFor, shoveEv } from '@/lib/drills/shoveRange'
 import { mulberry32, cardToString } from '@/lib/poker/cards'
@@ -769,4 +769,24 @@ test('payoutWords: winner takes all, the Daily pays second, a bounty table says 
     /Each player you knock out also pays you a bounty, about 5% of first prize\./,
   )
   t.notRegex(payoutWords({ prize: 300 }), /bounty/)
+})
+
+test('showdownWords: strong, medium or weak, from the share of holdings that beat the hand', (t) => {
+  t.is(showdownWords(null), null)
+  t.is(showdownWords({ holdings: 0, of: 1081 }), 'Nothing beats this hand as the board stands.')
+  // Top pair, top kicker on the river: 94 of 990.
+  t.regex(
+    showdownWords({ holdings: 94, of: 990 }) ?? '',
+    /^A strong hand as the board stands: only 9% /,
+  )
+  // Second pair on the turn: 181 of 1035. The hand the coach bet "for value".
+  t.regex(
+    showdownWords({ holdings: 181, of: 1035 }) ?? '',
+    /^A medium hand as the board stands: 17% .* usually a check/,
+  )
+  // King high on the river: 789 of 990.
+  t.regex(
+    showdownWords({ holdings: 789, of: 990 }) ?? '',
+    /^A weak hand as the board stands: 80% .* a bet with it is a bluff/,
+  )
 })

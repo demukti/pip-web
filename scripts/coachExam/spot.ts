@@ -29,6 +29,12 @@ export interface Spot {
    * sent (`hand.hero.equity`), which cannot see them.
    */
   truth?: number
+  /**
+   * `sim`, when asked for: the hero was made to call here whatever its cards,
+   * and the hand was then played out. What the call won or lost from this
+   * point, in big blinds; folding is 0.
+   */
+  played?: number
 }
 
 const depth = (bb: number) => (bb <= 15 ? 'short' : bb < 25 ? 'low' : bb < 60 ? 'mid' : 'deep')

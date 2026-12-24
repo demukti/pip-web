@@ -43,6 +43,13 @@ export async function dealSpots(
   seed: number,
   log: (line: string) => void = () => {},
   withTruth = false,
+  /**
+   * Make the hero call the first priced call of each hand, whatever it holds,
+   * then play the hand out, and record what that call won or lost
+   * (`Spot.played`). Left to choose, the hero calls with its better hands only,
+   * and what those calls win says nothing about the others.
+   */
+  forceCalls = false,
 ): Promise<Spot[]> {
   const { useGame } = await import('@/store/game')
   const { venueById } = await import('@/config/venues')
@@ -108,16 +115,35 @@ export async function dealSpots(
         useGame.getState().sitDown(venue, HERO)
         let hands = 0
         let asked = -1
+        // The call the hero was made to make in the hand being played.
+        const made: { call: { spot: Spot; stack: number; handIndex: number } | null } = {
+          call: null,
+        }
+        const settle = () => {
+          const { hand } = useGame.getState()
+          const me = hand?.players.find((player) => player.id === 'hero')
+          if (made.call && hand && me && isHandComplete(hand))
+            made.call.spot.played = (me.stack - made.call.stack) / Math.max(hand.bigBlind, 1)
+          made.call = null
+        }
         const end = Date.now() + 60_000
         while (Date.now() < end && hands < handsPerRun) {
           const game = useGame.getState()
           const { hand } = game
           if (game.status === 'handover') {
+            settle()
             hands++
             game.nextHand()
-          } else if (game.status !== 'playing') break
-          else if (hand && !isHandComplete(hand) && hand.players[hand.toActIndex]?.id === 'hero') {
+          } else if (game.status !== 'playing') {
+            settle()
+            break
+          } else if (
+            hand &&
+            !isHandComplete(hand) &&
+            hand.players[hand.toActIndex]?.id === 'hero'
+          ) {
             const mark = game.handIndex * 100 + (hand.actions?.length ?? 0)
+            let call = false
             if (mark !== asked) {
               asked = mark
               const described = currentHand(game) as CoachHand | null
@@ -131,9 +157,24 @@ export async function dealSpots(
                   ...(withTruth ? { truth: trueEquity(hand) } : {}),
                 })
                 dealt++
+                const me = hand.players.find((player) => player.id === 'hero')
+                if (
+                  forceCalls &&
+                  me &&
+                  made.call?.handIndex !== game.handIndex &&
+                  (described.hero.toCall ?? 0) > 0 &&
+                  described.hero.potOdds !== null
+                ) {
+                  made.call = {
+                    spot: spots[spots.length - 1],
+                    stack: me.stack,
+                    handIndex: game.handIndex,
+                  }
+                  call = true
+                }
               }
             }
-            game.act(decideAction(hand, proxy, rng))
+            game.act(call ? { type: 'call' } : decideAction(hand, proxy, rng))
           }
           await turn()
         }
