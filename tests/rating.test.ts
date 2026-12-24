@@ -5,6 +5,7 @@ import {
   applySubmission,
   cleanAvatar,
   cleanName,
+  CLOCK_FIX_MS,
   decideSubmission,
   emptyCore,
   EXPERIENCE_CAPS,
@@ -21,14 +22,19 @@ import {
   MIN_HAND_GAP_MS,
   MIN_SUBMIT_GAP_MS,
   parseCore,
+  parseCounted,
   PROVISIONAL_DECISIONS,
   RATING_CEILING,
   RATING_FLOOR,
   ratedLoss,
+  ratedStake,
+  STAKE_CAP_BB,
+  storedCounted,
   ratingFromLoss,
   ratingKindOf,
   ratingOf,
   rawRatingOf,
+  REMEMBERED_HANDS,
   type RatingCore,
   type Rejection,
   validateServed,
@@ -70,20 +76,24 @@ test('the scale runs one way, from the ceiling down to the floor', (t) => {
   t.is(ratingFromLoss(10), RATING_FLOOR)
   t.is(ratingFromLoss(Number.NaN), RATING_CEILING)
   let previous = Number.POSITIVE_INFINITY
-  for (const loss of [0.006, 0.01, 0.02, 0.045, 0.09, 0.12]) {
+  for (const loss of [0.003, 0.006, 0.01, 0.02, 0.045, 0.065]) {
     const r = ratingFromLoss(loss)
     t.true(r < previous, `${loss} should rate below the smaller loss before it`)
     previous = r
   }
 })
 
-test('halving what you give away is worth 350 points, and the anchors hold', (t) => {
+test('halving what you give away is worth 600 points, and the anchors hold', (t) => {
   t.is(ratingFromLoss(0.025), 1000)
-  t.is(ratingFromLoss(0.0125), 1350)
-  t.is(ratingFromLoss(0.05), 650)
-  // The calibration's strongest proxy gives away about 0.45% of the stake:
-  // just under 2000, so Expert is past the best Pip plays.
-  t.true(Math.abs(ratingFromLoss(0.0045) - 1866) <= 1)
+  t.is(ratingFromLoss(0.0125), 1600)
+  t.is(ratingFromLoss(0.05), 400)
+  // The calibration's strongest table, The Main Event's regulars, gives away
+  // about 0.43% of the stake: just past 2500, where Master starts, and Vegas's
+  // 0.6% is past 2000 (docs/rating.md).
+  t.true(Math.abs(ratingFromLoss(0.0043) - 2524) <= 1)
+  t.true(ratingFromLoss(0.006) > 2000)
+  // Everything from about 7% up is the floor, so calling every bet is 100.
+  t.is(ratingFromLoss(0.08), RATING_FLOOR)
   for (const r of [500, 1000, 1500, 2000, 2500]) t.is(ratingFromLoss(lossForRating(r)), r)
 })
 
@@ -110,13 +120,14 @@ test('each decision is named by street and by call or fold', (t) => {
 })
 
 test('good decisions raise it, costly ones lower it', (t) => {
-  t.true(ratingOf(play(emptyCore(), 100, 0)) > 1500)
+  t.true(ratingOf(play(emptyCore(), 100, 0)) > 1400)
   t.true(ratingOf(play(emptyCore(), 100, 2)) < 700)
 })
 
 test('recent play counts for more than old play', (t) => {
-  const reformed = play(play(emptyCore(), 600, 1.5), 600, 0.05)
-  const slipped = play(play(emptyCore(), 600, 0.05), 600, 1.5)
+  // Two memories of each (the memory is 600 decisions): the first has mostly faded.
+  const reformed = play(play(emptyCore(), 1_200, 1.5), 1_200, 0.05)
+  const slipped = play(play(emptyCore(), 1_200, 0.05), 1_200, 1.5)
   t.true(ratingOf(reformed) > ratingOf(slipped) + 500)
 })
 
@@ -134,26 +145,26 @@ test('the kinds that cost points are named, largest first', (t) => {
 })
 
 test('the top bands open only after enough decisions', (t) => {
-  t.is(experienceCap(0), 1599)
-  t.is(experienceCap(299), 1599)
+  t.is(experienceCap(0), 1499)
+  t.is(experienceCap(299), 1499)
   t.is(experienceCap(300), 1999)
   t.is(experienceCap(999), 1999)
-  t.is(experienceCap(1_000), 2399)
+  t.is(experienceCap(1_000), 2499)
   t.is(experienceCap(2_500), RATING_CEILING)
   // Flawless play is held under each band until its count, then let through.
   const short = play(emptyCore(), 100, 0)
-  t.is(ratingOf(short), 1599)
+  t.is(ratingOf(short), 1499)
   t.true(isCapped(short))
-  t.true(rawRatingOf(short) > 1599)
+  t.true(rawRatingOf(short) > 1499)
   const long = play(emptyCore(), EXPERIENCE_CAPS[EXPERIENCE_CAPS.length - 1].before, 0.05)
   t.false(isCapped(long))
   t.is(ratingOf(long), rawRatingOf(long))
 })
 
 test('a cap lifting is not a jump the server clamps', (t) => {
-  // 299 strong decisions: shown at 1599, earned well above it.
+  // 299 strong decisions: shown at 1499, earned well above it.
   const strong = play(emptyCore(), 299, 0.05)
-  t.is(ratingOf(strong), 1599)
+  t.is(ratingOf(strong), 1499)
   const { rating, clamped } = applySubmission(strong, hands(1, 0.05))
   t.false(clamped)
   t.is(rating, Math.min(1999, rawRatingOf(play(strong, 1, 0.05))))
@@ -239,7 +250,7 @@ test('a hand another device counted past is left out, and the newer ones still c
   if (!refused.ok) t.is(refused.reason, 'bad-loss')
 })
 
-test('an established rating moves at most 60 points a submission', (t) => {
+test('an established rating moves at most 100 points a submission', (t) => {
   const settled = play(emptyCore(), 300, 0.45)
   const before = ratingOf(settled)
   const { rating, clamped } = applySubmission(settled, hands(150, 0, 10))
@@ -397,16 +408,6 @@ test('nothing in the app writes the ratings tables', (t) => {
   }
 })
 
-test('bands are plain names that do not reuse the Roll titles', async (t) => {
-  const { RATING_BANDS, bandFor } = await import('@/lib/rating')
-  const { RANKS } = await import('@/config/ranks')
-  const titles = new Set(RANKS.map((r) => r.name))
-  for (const band of RATING_BANDS) t.false(titles.has(band.name), band.name)
-  t.is(bandFor(1000), 'Steady')
-  t.is(bandFor(2600), 'Master')
-  t.is(bandFor(100), 'Novice')
-})
-
 // --- on the device ---------------------------------------------------------------
 
 test('a hand moves the device rating, its day, its peak and its graph', async (t) => {
@@ -467,4 +468,223 @@ test('the Edge Function runs exactly the rule the device runs', (t) => {
   )
   t.is(server, device, 'copy src/lib/rating/maths.ts to supabase/functions/_shared/rating.ts')
   t.notRegex(device, /^import /m, 'the shared rule must stay import-free to run under Deno')
+})
+
+test('the peak starts when the rating is established, not before', (t) => {
+  // A lucky first few hands: a high provisional number.
+  let at = NOW - 10 * 24 * 60 * 60 * 1000
+  const send = (
+    state: Parameters<typeof decideSubmission>[1],
+    row: Parameters<typeof decideSubmission>[2],
+    loss: number,
+  ) => {
+    const sent = Array.from({ length: 10 }, (_, i) => ({
+      at: at + (i + 1) * 5000,
+      decisions: [{ kind: 'flop-call' as const, loss, stake: 20 }],
+    }))
+    at += 10 * 5000 + MIN_SUBMIT_GAP_MS
+    const r = decideSubmission(sent, state, row, at)
+    if (!r.ok) throw new Error(r.reason)
+    return r
+  }
+  let r = send(null, null, 0)
+  const lucky = r.numbers.rating
+  t.true(lucky > 1400)
+  t.is(r.numbers.peak, lucky)
+  let best = 0
+  for (let i = 0; i < 40; i++) {
+    r = send(r.state, r.numbers, 1.2)
+    if (!isProvisional(r.numbers.ratedDecisions)) best = Math.max(best, r.numbers.rating)
+  }
+  t.true(r.numbers.rating < 700)
+  t.is(r.numbers.peak, best)
+  t.true(r.numbers.peak < lucky)
+})
+
+test('a pot past the stake cap is sent at the cap, so the server takes it', (t) => {
+  const stake = ratedStake({ pot: 5000, toCall: 1000 }, 20)
+  t.is(stake, STAKE_CAP_BB)
+  const checked = validateHands(
+    [{ at: NOW, decisions: [{ kind: 'river-call', loss: 0, stake }] }],
+    0,
+    NOW,
+  )
+  t.true(checked.ok)
+})
+
+test('the device shows no peak for a provisional rating the server sent', async (t) => {
+  const { adoptServer, emptyRating } = await import('@/lib/rating/local')
+  const adopted = adoptServer(
+    emptyRating(),
+    { core: emptyCore(), peak: 1561, hidden: false },
+    '2026-12-07',
+  )
+  t.is(adopted.peak, null)
+})
+
+test('a second device’s older hands count once, and never twice', (t) => {
+  // The phone's hands are counted first; the laptop's, played before them, arrive after.
+  const phone = hands(5, 0.5, 10, NOW - 60_000)
+  const laptop = hands(5, 0.5, 10, NOW - 600_000)
+  const first = decideSubmission(phone, null, null, NOW)
+  t.true(first.ok)
+  if (!first.ok) return
+  const later = NOW + MIN_SUBMIT_GAP_MS
+  const second = decideSubmission(laptop, first.state, first.numbers, later)
+  t.true(second.ok)
+  if (!second.ok) return
+  t.is(second.numbers.ratedDecisions, 10)
+  t.is(second.state.lastHandAt, phone[4].at)
+
+  // Either device sending its hands again adds nothing.
+  for (const again of [phone, laptop, [...laptop, ...phone]]) {
+    const r = decideSubmission(again, second.state, second.numbers, later + MIN_SUBMIT_GAP_MS)
+    t.false(r.ok)
+    if (!r.ok) t.is(r.reason, 'already-counted')
+  }
+})
+
+test('a row from before hands were remembered keeps the old rule', (t) => {
+  // floorAt = lastHandAt, nothing remembered: older hands are taken as counted.
+  const state = { ...freshState(), lastHandAt: NOW - 60_000, floorAt: NOW - 60_000 }
+  const r = decideSubmission(hands(5, 0.5, 10, NOW - 600_000), state, null, NOW)
+  t.false(r.ok)
+  if (!r.ok) t.is(r.reason, 'already-counted')
+})
+
+test('hands past what the server remembers are taken as counted', (t) => {
+  let state = freshState()
+  let row = null
+  let now = NOW - 13 * 24 * 60 * 60 * 1000
+  let firstAt = 0
+  for (let i = 0; i < 4; i++) {
+    const sent = hands(200, 0.3, 10, now)
+    firstAt ||= sent[0].at
+    now = sent[199].at + MIN_SUBMIT_GAP_MS + 60 * 60 * 1000
+    const r = decideSubmission(sent, state, row, now)
+    if (!r.ok) throw new Error(r.reason)
+    state = r.state
+    row = r.numbers
+  }
+  t.is(state.recent.length, REMEMBERED_HANDS)
+  t.true(state.floorAt > firstAt)
+  const old = decideSubmission(hands(1, 0, 10, firstAt), state, row, now + MIN_SUBMIT_GAP_MS)
+  t.false(old.ok)
+})
+
+test('a device with a wrong clock is corrected, not refused', (t) => {
+  // An hour fast: every hand would be `from-the-future`.
+  const fast = 60 * 60 * 1000
+  const sent = hands(5, 0.5, 10, NOW - 60_000 + fast)
+  const refused = decideSubmission(sent, null, null, NOW)
+  t.false(refused.ok)
+  const fixed = decideSubmission(sent, null, null, NOW, [], NOW + fast)
+  t.true(fixed.ok)
+  if (!fixed.ok) return
+  t.is(fixed.numbers.ratedDecisions, 5)
+  t.is(fixed.state.lastHandAt, sent[4].at - fast)
+
+  // Sent again after a lost answer, with the network a little slower: still once.
+  const again = decideSubmission(
+    sent,
+    fixed.state,
+    fixed.numbers,
+    NOW + MIN_SUBMIT_GAP_MS,
+    [],
+    NOW + MIN_SUBMIT_GAP_MS + fast - 700,
+  )
+  t.false(again.ok)
+  if (!again.ok) t.is(again.reason, 'already-counted')
+
+  // A clock inside the margin is left alone.
+  const near = decideSubmission(hands(2, 0, 10), null, null, NOW, [], NOW + CLOCK_FIX_MS - 1)
+  t.true(near.ok)
+  if (near.ok) t.is(near.state.lastHandAt, NOW - 5_000)
+})
+
+test('hands still waiting to go up are played on top of the server’s answer', async (t) => {
+  const { adoptServer, emptyRating } = await import('@/lib/rating/local')
+  const server = { core: play(emptyCore(), 100, 0.3), peak: null, hidden: false }
+  const bare = adoptServer(emptyRating(), server, '2026-12-07')
+  const waiting = hands(20, 5, 10)
+  const withPending = adoptServer(emptyRating(), server, '2026-12-07', waiting)
+  t.is(withPending.core.decisions, bare.core.decisions + 20)
+  t.true(ratingOf(withPending.core) < ratingOf(bare.core))
+})
+
+test('a hand sent again counts once, whatever the clock correction does in between', (t) => {
+  // A clock 31 seconds slow is corrected; the resend reads 29 seconds, which is not.
+  const slow = 31_000
+  const sent = hands(10, 0.5, 10, NOW - slow - 60_000)
+  const first = decideSubmission(sent, null, null, NOW, [], NOW - slow)
+  t.true(first.ok)
+  if (!first.ok) return
+  t.is(first.numbers.ratedDecisions, 10)
+  const later = NOW + MIN_SUBMIT_GAP_MS + 5_000
+  const straddle = decideSubmission(sent, first.state, first.numbers, later, [], later - 29_000)
+  t.false(straddle.ok, 'the same ten hands are not counted again')
+  if (!straddle.ok) t.is(straddle.reason, 'already-counted')
+
+  // An hour fast, and the resend 3 seconds slower on the network than the first.
+  const fast = 60 * 60 * 1000
+  const ahead = hands(5, 0.5, 10, NOW - 60_000 + fast)
+  const once = decideSubmission(ahead, null, null, NOW, [], NOW + fast)
+  t.true(once.ok)
+  if (!once.ok) return
+  const slower = decideSubmission(ahead, once.state, once.numbers, later, [], later + fast - 3_000)
+  t.false(slower.ok)
+  if (!slower.ok) t.is(slower.reason, 'already-counted')
+
+  // A new hand sent with the old ones still counts.
+  const next = [...ahead, { at: ahead[4].at + 60_000, decisions: ahead[0].decisions }]
+  const more = decideSubmission(next, once.state, once.numbers, later + 60_000, [], later + fast)
+  t.true(more.ok)
+  if (more.ok) t.is(more.numbers.ratedDecisions, 6)
+})
+
+test('what is stored of counted hands reads back, old rows included', (t) => {
+  const r = decideSubmission(hands(3, 0.5), null, null, NOW, [], NOW + 60 * 60 * 1000)
+  if (!r.ok) throw new Error(r.reason)
+  const stored = JSON.parse(JSON.stringify(storedCounted(r.state)))
+  t.deepEqual(parseCounted(stored), { recent: r.state.recent, sent: r.state.sent })
+  t.is(r.state.sent.length, 3)
+  // A row from before device times were kept: finish times only.
+  t.deepEqual(parseCounted([1, 2, '3', 'x']), { recent: [1, 2, 3], sent: [] })
+  t.deepEqual(parseCounted(null), { recent: [], sent: [] })
+})
+
+test('the device times kept stop at what the server remembers', (t) => {
+  let state = freshState()
+  let row = null
+  let now = NOW - 13 * 24 * 60 * 60 * 1000
+  for (let i = 0; i < 3; i++) {
+    const sent = hands(200, 0.3, 10, now)
+    now = sent[199].at + MIN_SUBMIT_GAP_MS + 60 * 60 * 1000
+    const r = decideSubmission(sent, state, row, now)
+    if (!r.ok) throw new Error(r.reason)
+    state = r.state
+    row = r.numbers
+  }
+  t.is(state.sent.length, REMEMBERED_HANDS)
+})
+
+test('today › hands the server rated count, from the number the device last had', async (t) => {
+  const { adoptServer, emptyRating, ratingToday, recordRatedHand } = await import(
+    '@/lib/rating/local'
+  )
+  const hands = (n: number, loss: number) =>
+    Array.from({ length: n }, () => ({ kind: 'flop-call' as const, loss, stake: 10 }))
+  const yesterday = recordRatedHand(emptyRating(), hands(100, 0.2), '2026-12-22')
+  const played = recordRatedHand(yesterday, hands(20, 0), '2026-12-23')
+  const server = { core: played.core, peak: null, hidden: false }
+  const gain = ratingOf(played.core) - ratingOf(yesterday.core)
+  t.true(gain > 0)
+
+  const adopted = adoptServer(yesterday, server, '2026-12-23')
+  t.is(ratingToday(adopted, '2026-12-23'), gain)
+  // A later read keeps the day's start, and one with nothing new does not make one.
+  t.is(ratingToday(adoptServer(adopted, server, '2026-12-23'), '2026-12-23'), gain)
+  t.is(adoptServer(adopted, server, '2026-12-24').dayStart?.date, '2026-12-23')
+  // A new device's first read is not a gain of the whole rating.
+  t.is(ratingToday(adoptServer(emptyRating(), server, '2026-12-23'), '2026-12-23'), 0)
 })

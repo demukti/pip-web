@@ -25,6 +25,7 @@ import {
 } from '@/lib/rating'
 import { sendRating } from '@/lib/rating/rate'
 import { sound } from '@/lib/sound'
+import { useAccent } from '@/lib/useAccent'
 import { useEntitlement } from '@/store/entitlement'
 import { useProfile } from '@/store/profile'
 import { useSync } from '@/store/sync'
@@ -43,6 +44,9 @@ const KIND_LABELS: Record<RatingKind, string> = {
   'river-fold': 'Folds on the river',
   'preflop-open': 'Opening when it folds to you',
   'preflop-shove': 'Short-stack shoves and folds',
+  'flop-value': 'Betting your good hands on the flop',
+  'turn-value': 'Betting your good hands on the turn',
+  'river-value': 'Betting your good hands on the river',
 }
 
 export function RatingSheet({
@@ -72,6 +76,7 @@ function Body() {
   useEffect(() => trackOnce('rating-sheet-opened'), [])
   const [sharing, setSharing] = useState(false)
 
+  const accent = useAccent()
   const value = ratingOf(rating.core)
   const decisions = rating.core.decisions
   const provisional = isProvisional(decisions)
@@ -89,8 +94,7 @@ function Body() {
           aria-hidden
           className="pointer-events-none absolute inset-x-0 top-0 h-32"
           style={{
-            background:
-              'radial-gradient(45% 40% at 50% 45%, color-mix(in oklab, var(--color-pip) 22%, transparent), transparent 75%)',
+            background: `radial-gradient(45% 40% at 50% 45%, color-mix(in oklab, ${accent} 22%, transparent), transparent 75%)`,
           }}
         />
         <p className="relative text-6xl font-semibold tracking-tight tabular-nums">

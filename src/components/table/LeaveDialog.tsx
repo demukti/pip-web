@@ -1,5 +1,7 @@
 'use client'
 
+import { LeaveReview } from '@/components/review/LeaveReview'
+import { loadReview } from '@/lib/review/session'
 import {
   Dialog,
   DialogContent,
@@ -32,6 +34,7 @@ export function LeaveDialog({
   daily = false,
   cash = false,
   score = false,
+  friendly = false,
   onConfirm,
   onReview,
 }: {
@@ -47,20 +50,23 @@ export function LeaveDialog({
   /** A quick game played for a score (Ten Hands, Mystery Card): the house's
    *  chips, so nothing cashes out, and leaving early ends it without a score. */
   score?: boolean
+  /** A friendly game at Play Bots: nothing was paid and nothing can be won. */
+  friendly?: boolean
   onConfirm: () => void
   /** Leave, and open the session review. Absent where there is no review. */
   onReview?: () => void
 }) {
   const money = useMoney()
   // Both deal the house's chips: no P/L to show, nothing to cash out.
-  const free = freeroll || daily || score
+  const free = freeroll || daily || score || friendly
   const converted = cashOut !== stack
   const pnl = cashOut - buyIn
   const up = pnl >= 0
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xs">
+      {/* Wider with the review's card in it: four tiles do not fit the small one. */}
+      <DialogContent className={onReview ? 'sm:max-w-md' : 'sm:max-w-xs'}>
         <DialogHeader>
           <DialogTitle>
             {score ? 'Leave the round?' : cash ? 'Stand up?' : 'Leave the table?'}
@@ -68,15 +74,17 @@ export function LeaveDialog({
           <DialogDescription>
             {score
               ? 'These chips are the house’s, so none of them come back with you. Your score is the stack after the last hand. Leave now and the round ends without one.'
-              : daily
-                ? 'The Daily is free to enter, so the chips stay at the table. Leaving now still uses up today’s Daily.'
-                : freeroll
-                  ? 'It’s a freeroll — the chips stay at the table. Leave now and you walk away with nothing; only winning pays.'
-                  : cash
-                    ? 'Cash out and stand up — every chip in front of you is yours to keep.'
-                    : converted
-                      ? 'You’ll cash out your chips at the rate you bought in, and forfeit a shot at the prize.'
-                      : 'You’ll cash out your chips and forfeit a shot at the prize.'}
+              : friendly
+                ? 'It’s a friendly game, so there is nothing to lose. Leave now and it ends here.'
+                : daily
+                  ? 'The Daily is free to enter, so the chips stay at the table. Leaving now still uses up today’s Daily.'
+                  : freeroll
+                    ? 'It’s a freeroll — the chips stay at the table. Leave now and you walk away with nothing; only winning pays.'
+                    : cash
+                      ? 'Cash out and stand up — every chip in front of you is yours to keep.'
+                      : converted
+                        ? 'You’ll cash out your chips at the rate you bought in, and forfeit a shot at the prize.'
+                        : 'You’ll cash out your chips and forfeit a shot at the prize.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -118,21 +126,20 @@ export function LeaveDialog({
 
         {/* Standing up is the moment the session becomes a thing you can look
             back at, so the offer belongs here rather than on a screen the
-            player has to find afterwards. A text action under the buttons, not
-            a third button: leaving is the decision being made, and this is what
-            happens next. Absent for anyone it is not for — the table is told at
-            sit-down and never asks. */}
+            player has to find afterwards. Below the two answers to the
+            question the dialog asks. */}
         {onReview && (
-          <button
-            onClick={onReview}
-            className="mt-1 self-center text-sm text-muted-foreground underline underline-offset-4 transition hover:text-foreground"
-          >
-            {cash
-              ? 'Stand up and review the session'
-              : free
-                ? 'Leave and review the session'
-                : 'Cash out and review the session'}
-          </button>
+          <LeaveReview
+            load={loadReview}
+            onReview={onReview}
+            label={
+              cash
+                ? 'Stand up and review the session'
+                : free
+                  ? 'Leave and review the session'
+                  : 'Cash out and review the session'
+            }
+          />
         )}
       </DialogContent>
     </Dialog>

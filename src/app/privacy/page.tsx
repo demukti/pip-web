@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy" updated="November 2026">
+    <LegalPage title="Privacy" updated="December 2026">
       <Section title="The short version">
         <p>
           Pip is built to need as little of your data as possible — which turns out to be almost
@@ -150,15 +150,18 @@ export default function PrivacyPage() {
             requests, challenges and invites. There is no messaging. You can block or report anyone
             from their profile. A report is stored with both accounts and an optional note for us to
             read, and a profile three different people report in a week is hidden until we have
-            looked. Deleting your account deletes your profile, your friendships and your inbox with
-            it.
+            looked. We can also hide an account ourselves (it plays on as “Player”, off the
+            leaderboard and out of search), clear a bio, reset a handle or suspend an account so it
+            cannot sign in, and we keep a note of what we did and why. Deleting your account deletes
+            your profile, your friendships, your inbox and those notes with it.
           </p>
         </Section>
       )}
 
       <Section title="Email">
         <p>
-          With an account you can turn on two kinds of email about your play, in Settings →
+          When you make an account we send one email to say it is ready. Nothing else is sent unless
+          you turn email on. You can turn on two kinds of email about your play, in Settings →
           Notifications or with the box when you create the account. Both are off until you do. A
           slow game you are playing can also email you, which is under Notifications below.
         </p>
@@ -169,7 +172,10 @@ export default function PrivacyPage() {
           </Item>
           <Item>
             <strong className="font-medium text-foreground">A weekly summary.</strong> On Mondays:
-            your Roll, the hands and tournaments you played since the last one, and your streak.
+            your Pip Rating and your place on the leaderboard if you are on it, the hands and
+            tournaments you played since the last one, your Roll and your streak. A member is told
+            how many of the week’s games are kept to review. After a week with no hands in it, the
+            next one waits until you have played.
           </Item>
           <Item>
             <strong className="font-medium text-foreground">
@@ -180,10 +186,12 @@ export default function PrivacyPage() {
         </List>
         <p>
           They are made from your email address and the profile your account already syncs: your
-          Roll, your lifetime hand and tournament counts, the date you last played and your streak.
-          To say what changed in a week we keep those few numbers as they were at the last summary.
-          We also keep which emails you turned on, when each was last sent, and a random code for
-          the unsubscribe link. We do not track whether you open an email or click anything in it.
+          Roll, your lifetime hand and tournament counts, the date you last played and your streak,
+          together with your Pip Rating and how many games your account kept that week. To say what
+          changed in a week we keep those few numbers as they were at the last summary. We also keep
+          which emails you turned on, when each was last sent, and a random code for the unsubscribe
+          link, and that the email about your account was sent, so it is never sent twice. We do not
+          track whether you open an email or click anything in it.
         </p>
         <p>
           Every email has an unsubscribe link at the foot, and your mail app’s own Unsubscribe
@@ -238,26 +246,43 @@ export default function PrivacyPage() {
           from paying, and a membership started. Paying needs an account, so we also count whether
           they were signed out when they opened it, and whether they tapped to create an account
           from it. We count whether they scrolled down as far as the join button, whether they
-          pressed join, and whether the plans were opened from the welcome steps. When one of the
-          day’s free games is used up we show a card saying so, and we count that the free table
-          card was shown, that the free table card was tapped, that the free room card was shown,
-          that the free room card was tapped, that the free quick match card was shown, that the
-          free quick match card was tapped, that the free round card was shown and that the free
-          round card was tapped. On the lobby, a card showing what your report found is offered
-          once, and we count that it was shown, that it was tapped and that it was put away. We also
-          count that someone chose the lifetime membership on the membership page. For each quick
-          game we count that a round of it was started and finished: that someone started a round of
-          Poker Solitaire, that someone finished a round of Poker Solitaire, that someone started a
-          round of Ten Hands, that someone finished a round of Ten Hands, that someone started a
-          round of Mystery Card and that someone finished a round of Mystery Card. A guest at the
-          end of a friend’s room game sees a card about hosting their own, and we count that the
-          hosting card was shown, that its open a room button was tapped and that its membership
-          button was tapped. When someone tries to join a room with no seats left, we count that a
-          full room turned someone away. Before your first free report opens, the lobby shows how
-          many hands it needs, and we count that the free report card on the lobby was shown and
-          that the free report card on the lobby was tapped. On Android phones a row at the top
-          offers to add Pip to your home screen, and we count that the install row was shown, that
-          its install button was tapped and that Pip was added to a home screen.{' '}
+          tapped the join link at the top of it or the one that stays at the foot of a phone’s
+          screen, whether they pressed join, and whether the plans were opened from the welcome
+          steps. When one of the day’s free games is used up we show a card saying so, and we count
+          that the free table card was shown, that the free table card was tapped, that the free
+          room card was shown, that the free room card was tapped, that the free quick match card
+          was shown, that the free quick match card was tapped, that the free round card was shown
+          and that the free round card was tapped. On the lobby, a card showing what your report
+          found is offered once, and we count that it was shown, that it was tapped and that it was
+          put away. We also count that someone chose the lifetime membership on the membership page.
+          For each quick game we count that a round of it was started and finished: that someone
+          started a round of Poker Solitaire, that someone finished a round of Poker Solitaire, that
+          someone started a round of Ten Hands, that someone finished a round of Ten Hands, that
+          someone started a round of Mystery Card and that someone finished a round of Mystery Card.
+          A guest at the end of a friend’s room game sees a card about hosting their own, and we
+          count that the hosting card was shown, that its open a room button was tapped and that its
+          membership button was tapped. When someone tries to join a room with no seats left, we
+          count that a full room turned someone away. Before your first free report opens, the lobby
+          shows how many hands it needs, and we count that the free report card on the lobby was
+          shown and that the free report card on the lobby was tapped. A member’s lobby has a card
+          for their report and their last session, and we count that the member card was shown, that
+          its report row was tapped and that its review row was tapped, and at the end of a run that
+          the report button on the end card was tapped. A session review opens on a summary, and we
+          count that the review summary was shown and that a review was started. Without the
+          membership one full review a day is free, and we count that the day’s free review was
+          started, that the note that the day’s free review is used was shown and that its
+          membership button was tapped. A new member’s welcome lists where to start, and we count
+          that a row on the member welcome was tapped. On a phone a bar at the foot of the menu
+          screens goes to the main places, and we count that Play in the bottom bar was tapped, that
+          Drills in the bottom bar was tapped, that Learn in the bottom bar was tapped, that Stats
+          in the bottom bar was tapped and that More in the bottom bar was tapped. Home on a phone
+          has a Play button under your number, and we count that Play on Home was tapped. An account
+          that has never answered about email is asked once on Home, and we count that the email
+          question was shown, that email was turned on from it and that the email question was put
+          away. A play button on a page you arrive at from a search sits you straight down, and we
+          count that someone was dealt in from a page. On Android phones a row at the top offers to
+          add Pip to your home screen, and we count that the install row was shown, that its install
+          button was tapped and that Pip was added to a home screen.{' '}
           {ratingEnabled() &&
             'For the Pip Rating we count that someone opened their rating and that someone opened the leaderboard. '}{' '}
           That tells us where people stop, not who they are. No cookies, no fingerprinting, no
@@ -296,9 +321,9 @@ export default function PrivacyPage() {
             Multiplayer tables run on a small server of ours, on Cloudflare. While you are at a
             table it holds your account’s id (to know it is you), the name and avatar you play
             under, and the game: the cards, the chips and whose turn it is. The other players see
-            your name, your avatar and your chips, and never your Roll, your rank or your account. A
-            finished game is deleted within half an hour, and a room nobody started within two
-            hours.
+            your name, your avatar and your chips, and your Pip Rating if your profile shows it, and
+            never your Roll or your account. A finished game is deleted within half an hour, and a
+            room nobody started within two hours.
           </p>
           <p>
             A host can open their table to anyone. Until the cards are dealt it sits on the open
@@ -323,17 +348,19 @@ export default function PrivacyPage() {
           <p>
             Pip only sends a notification to a device you allowed, after your phone or browser asks
             you. Settings → Notifications has a switch for each kind: your friends (a request, a
-            challenge, an invite or a table they open), any table opened to anyone (off until you
-            turn it on), your move in a slow game, someone passing you on the Pip Rating board, and
-            your streak about to end. Nothing is sent in your quiet hours.
+            challenge, an invite or a table they open, and anyone joining a table you opened), any
+            table opened to anyone (off until you turn it on), your move in a slow game, someone
+            passing you on the Pip Rating board, and your streak about to end. Nothing is sent in
+            your quiet hours, except when someone joins a live table you opened.
           </p>
           <p>
             To do that our room server keeps, with your account’s id: the address of each device you
-            allowed, your switches, your quiet hours and time zone, your slow games, and whether you
-            asked to hear about open tables. The address is made by your phone or browser and only
-            works for sending to it. The notification itself goes through the push service your
-            phone or browser maker runs, and through Expo’s for the Pip app. To check your streak,
-            the server reads it once a day from the profile your account already syncs.
+            allowed, your switches, your quiet hours and time zone, your slow games, a live table
+            you have opened until it is dealt, and whether you asked to hear about open tables. The
+            address is made by your phone or browser and only works for sending to it. The
+            notification itself goes through the push service your phone or browser maker runs, and
+            through Expo’s for the Pip app. To check your streak, the server reads it once a day
+            from the profile your account already syncs.
           </p>
           <p>
             A slow game can also email you when a move has waited a while, at most one email every

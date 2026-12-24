@@ -22,10 +22,12 @@ import {
   reviewableVenue,
   type Venue,
 } from '@/config/venues'
+import { openTableStack } from '@/lib/openTable'
 import { ratingOf } from '@/lib/rating'
 import { ratingEnabled } from '@/lib/rating/local'
 import { rateHand } from '@/lib/rating/rate'
 import { queueGameUpload } from '@/lib/games/upload'
+import { askForReviewAfterWin } from '@/lib/storeReview'
 import { ratedDecisionsOf } from '@/lib/rating/hand'
 import { detectAwards, type AwardDef } from '@/lib/awards'
 import { challengerFor, isChallengeTable } from '@/lib/challenge'
@@ -304,6 +306,8 @@ export interface TableSnapshot {
   cashInvested?: number
   /** Which day's Daily this table is — keeps the seed stable across midnight. */
   dailyDate?: string
+  /** The settings a Play Bots table was dealt under (config/bots `openBotTable`). */
+  rules?: Venue['rules']
   /**
    * The run's recap tally so far. Optional: a snapshot written by an older
    * build has none, and a run resumed from one simply gets a recap built from
@@ -342,6 +346,64 @@ function saveTableSnapshot(snap: TableSnapshot) {
     localStorage.setItem(TABLE_KEY, JSON.stringify(snap))
   } catch {
     /* storage unavailable — refresh-resume simply won't work */
+  }
+}
+
+/** Nobody sat anywhere. */
+const NO_TABLE = {
+  venue: null,
+  seats: [],
+  hand: null,
+  status: 'idle' as const,
+  buttonSeatId: null,
+  heroEquity: null,
+  aiThinkingId: null,
+  message: null,
+  place: null,
+  smallBlind: 0,
+  bigBlind: 0,
+  blindLevel: 0,
+  handIndex: 0,
+  lastHand: null,
+  lastDecisions: [],
+  lastRead: null,
+  newAwards: [],
+  lastBounty: 0,
+  seatStats: {},
+  recap: null,
+  talk: null,
+  cashInvested: 0,
+  score: null,
+}
+
+/**
+ * Stop the table in memory and leave the saved one alone. Walking off the felt
+ * without leaving keeps its timers running, and it must hold still while the
+ * player is asked about it (store/openTable).
+ */
+export function parkTable() {
+  clearTimers()
+  useGame.setState(NO_TABLE)
+}
+
+/**
+ * Stand up from the unfinished table without going back to it: the same cash-out,
+ * and the same end to its review session, as leaving from the felt.
+ */
+export function standUpFromOpenTable(venue: Venue) {
+  const snapshot = loadTableSnapshot()
+  if (snapshot?.venueId !== venue.id) return
+  const paid = cashOutValue(venue, openTableStack(snapshot))
+  parkTable()
+  clearTableSnapshot()
+  useProfile.getState().adjustRoll(paid)
+  useProfile.getState().recordRollPoint()
+  if (loadReview()?.venueId === venue.id) {
+    endReviewSession({
+      kind: 'stood-up',
+      rollDelta: paid - (snapshot.cashInvested ?? venue.buyIn),
+    })
+    queueGameUpload(true)
   }
 }
 
@@ -577,6 +639,17 @@ function recordStep(prev: HandState, action: Action, next: HandState) {
       vpipThisHand.add(actor.id)
       stats.vpipHands++
     }
+    // Raised before the flop, once a hand: the first raise is the one that counts.
+    const raising = action.type === 'raise' || action.type === 'bet'
+    if (
+      prev.street === 'preflop' &&
+      raising &&
+      !prev.actions.some(
+        (a) => a.playerId === actor.id && a.street === 'preflop' && a.type === 'raise',
+      )
+    ) {
+      stats.preRaiseHands++
+    }
   }
   const dealt = next.community.length - prev.community.length
   if (dealt > 0) {
@@ -616,6 +689,7 @@ export const useGame = create<GameState>((set, get) => {
     if (status === 'watching') return
     saveTableSnapshot({
       venueId: venue.id,
+      rules: venue.rules,
       seats,
       buttonSeatId,
       // The between-hands fallback: `handIndex` counts the hand just dealt, so
@@ -687,7 +761,11 @@ export const useGame = create<GameState>((set, get) => {
       pot: potSize(hand),
     }
     vpipThisHand = new Set()
-    for (const c of configs) statsFor(c.id).handsDealt++
+    for (const c of configs) {
+      const stats = statsFor(c.id)
+      stats.handsDealt++
+      stats.preHands++
+    }
     set({
       hand,
       // A spectated table deals on as one: `finishHand` reads this to keep from
@@ -807,7 +885,7 @@ export const useGame = create<GameState>((set, get) => {
     // No-ops at every table the review does not cover — nothing opened a
     // session there. The store never asks who is paying (see the `member`
     // field): collecting is free, the screen that reads it is not.
-    const reviewed = appendReviewHand(record, priced)
+    const reviewed = appendReviewHand(record, scored)
     // The career table behind the report. Same rule: written at reviewed tables
     // only, for everybody, and the screen that reads it is the gated one.
     if (reviewed) {
@@ -951,7 +1029,7 @@ export const useGame = create<GameState>((set, get) => {
       if (venue.daily && dailyDay) profile.recordDailyResult(dailyDay, place, get().handIndex)
       profile.recordRollPoint()
       // Busting back below the ladder resets the freeroll comeback story.
-      if (profile.cameFromFreeroll && freerollOpen(profile.roll)) {
+      if (!venue.friendly && profile.cameFromFreeroll && freerollOpen(profile.roll)) {
         profile.setCameFromFreeroll(false)
       }
       buzz('bust')
@@ -996,6 +1074,21 @@ export const useGame = create<GameState>((set, get) => {
         lastBounty: bountyWon,
         recap: makeRecap(venue, 1, bestFinishBefore),
       })
+      // In the iPhone app, a win is the one moment Pip may ask for an App
+      // Store rating (lib/storeReview.ts has the rules). The welcome table's
+      // win is the player's first, and is left alone.
+      if (!venue.welcome) {
+        const won = useProfile.getState()
+        const wonHand = get().handIndex
+        askForReviewAfterWin(
+          {
+            handsPlayed: won.stats.handsPlayed,
+            tournamentsWon: won.stats.tournamentsWon,
+            firstPlayedAt: won.rollHistory[0]?.t ?? null,
+          },
+          () => get().status === 'won' && get().handIndex === wonHand,
+        )
+      }
       return
     }
 
@@ -1016,6 +1109,7 @@ export const useGame = create<GameState>((set, get) => {
     // A refresh during the handover resumes with the next hand, chips intact.
     saveTableSnapshot({
       venueId: venue.id,
+      rules: venue.rules,
       seats: nextSeats,
       buttonSeatId: nextButtonSeatId(
         nextSeats,
@@ -1116,6 +1210,7 @@ export const useGame = create<GameState>((set, get) => {
     heroLowTide = Math.min(heroLowTide, stackById.get(HUMAN_ID) ?? 0)
     saveTableSnapshot({
       venueId: venue.id,
+      rules: venue.rules,
       seats: rebought,
       buttonSeatId: nextButtonSeatId(
         rebought,
@@ -1312,7 +1407,8 @@ export const useGame = create<GameState>((set, get) => {
       // day's seed, so everyone meets the same Frank. A first game and a
       // challenge play everybody as written.
       const formRng = dailyBase !== null ? dailyFormRng(dailyBase) : Math.random
-      const steady = venue.welcome === true || challenger !== null
+      // A bot plays the game its rating was measured on, so it has no off nights.
+      const steady = venue.welcome === true || venue.seatAi !== undefined || challenger !== null
       const aiSeats: SeatMeta[] = cast.map((ch, i) => {
         const form: Form = steady ? 'usual' : formFor(formRng)
         const ai = profileFor(venue, ch, form)
@@ -1564,31 +1660,7 @@ export const useGame = create<GameState>((set, get) => {
         })
         queueGameUpload(true)
       }
-      set({
-        venue: null,
-        seats: [],
-        hand: null,
-        status: 'idle',
-        buttonSeatId: null,
-        heroEquity: null,
-        aiThinkingId: null,
-        message: null,
-        place: null,
-        smallBlind: 0,
-        bigBlind: 0,
-        blindLevel: 0,
-        handIndex: 0,
-        lastHand: null,
-        lastDecisions: [],
-        lastRead: null,
-        newAwards: [],
-        lastBounty: 0,
-        seatStats: {},
-        recap: null,
-        talk: null,
-        cashInvested: 0,
-        score: null,
-      })
+      set(NO_TABLE)
     },
   }
 })

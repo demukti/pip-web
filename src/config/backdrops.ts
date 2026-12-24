@@ -4,8 +4,8 @@
 // choosing one says something about where you play. The places at the end are
 // not venues (scripts/art/scenes/backdrops.ts) and are earned by a streak
 // (`streakDay`, lib/dailyReward) or bought with chips (`price`, config/shop). A profile with none chosen keeps
-// the old rule: the venue that matches its rank when the rank is shown, the
-// multiplayer table when it is not.
+// the old rule: the venue that matches its rating band when the rating is
+// shown, the multiplayer table when it is not.
 //
 // The id is what `player_profiles.backdrop` stores, so an id is never renamed
 // or reused. A removed painting falls back to that old rule.
@@ -58,6 +58,7 @@ export const BACKDROPS: readonly Backdrop[] = [
   venue('montecarlo', 'Monte Carlo'),
   venue('vegas', 'Vegas Championship'),
   venue('mainevent', 'The Main Event'),
+  venue('invitational', 'The Invitational'),
   // The side tables.
   venue('redeye', 'The Red-Eye'),
   venue('study', 'The Study'),
@@ -83,6 +84,8 @@ export const BACKDROPS: readonly Backdrop[] = [
   room('ring-mid', 'Mid Ring'),
   room('ring-big', 'Big Ring'),
   room('ring-high', 'High Ring'),
+  room('ring-million', 'Million Ring'),
+  room('ring-gold', 'Gold Ring'),
   room('venues', 'The Ladder'),
   room('side', 'Side Tables'),
   room('daily', 'The Daily'),

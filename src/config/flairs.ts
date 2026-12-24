@@ -10,6 +10,8 @@
 //   (components/Flair.tsx), not emoji, so a bought one never looks like a free
 //   one.
 // - **Earned** by a streak, or **with the membership**.
+// - **Given** by something that came and went (`gift`), and shown only to
+//   whoever has it. These are emoji too: they are a keepsake, not stock.
 //
 // Style and story, never edge (docs/shop.md): a flair is a picture.
 
@@ -47,6 +49,7 @@ export const FLAIRS: readonly Flair[] = [
     price: 75_000,
   },
   { id: 'flair-crown', name: 'Crown', blurb: 'Heavy. Worth it.', price: 150_000 },
+  { id: 'flair-ingot', name: 'Ingot', blurb: 'Four nines fine.', price: 10_000_000 },
   // --- earned by a streak ---
   {
     id: 'flair-ember',
@@ -61,6 +64,23 @@ export const FLAIRS: readonly Flair[] = [
     blurb: 'Two hundred and twenty days. It keeps coming round.',
     price: 0,
     streakDay: 220,
+  },
+  // --- given by the 12 Days of Chip-mas (lib/chipmas) ---
+  {
+    id: 'flair-tree',
+    name: 'Tree',
+    blurb: 'Up since the eleventh day of Chip-mas.',
+    price: 0,
+    gift: 'chipmas',
+    emoji: '🎄',
+  },
+  {
+    id: 'flair-santa',
+    name: 'Santa',
+    blurb: 'All twelve days of Chip-mas. He checked twice.',
+    price: 0,
+    gift: 'chipmas',
+    emoji: '🎅',
   },
   // --- the membership ---
   {

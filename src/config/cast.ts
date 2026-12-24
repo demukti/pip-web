@@ -551,13 +551,106 @@ export const CAST: readonly Character[] = [
       read: ['Sal felt that one coming.'],
     },
   },
-
-  // More at the high tables (2026-12-06). Six regulars for five chairs
-  // meant every room from the Penthouse to the Main Event sat the same faces,
-  // and after the flop they played within a few points of each other
-  // (`pnpm persona-stats`). These six are wide of the room on purpose, each in
-  // a different direction, and their deltas cancel so the rung keeps its
-  // difficulty (docs/cast.md → "The shape").
+  // Four who travel with a style and nothing else (2026-12-07): the style is
+  // the whole character, so the bio names it.
+  {
+    id: 'noor',
+    name: 'Half-Pot Noor',
+    bio: 'Never bet more than half the pot in her life. Bets that much twice as often.',
+    avatar: av('noor', 'd1f4d0'),
+    bands: ['high'],
+    habit: 'smallBall',
+    lines: {
+      seat: [
+        'Half-Pot Noor stacks her chips in small, even piles.',
+        'Half-Pot Noor orders a half portion and a full pot of tea.',
+      ],
+      win: [
+        'Half-Pot Noor took it a little at a time. It is all there now.',
+        '“Small pot,” says Half-Pot Noor, of a pot that was not.',
+      ],
+      bust: [
+        'Half-Pot Noor’s small bets met one large one.',
+        'Half-Pot Noor leaves a modest tip and no forwarding address.',
+      ],
+      challenge: 'Half-Pot Noor has a small proposal. They are always small, at first.',
+    },
+  },
+  {
+    id: 'lucan',
+    name: 'Lucan',
+    bio: 'Has never just called a raise. Suspects it is not allowed.',
+    avatar: av('lucan', 'b6e3f4'),
+    bands: ['high'],
+    habit: 'threeBettor',
+    lines: {
+      seat: [
+        'Lucan sits down and raises his chair an inch.',
+        'Lucan counts out a re-raise before anyone has raised.',
+      ],
+      win: [
+        'Lucan raised it back. He usually does; this time he had it.',
+        '“Again,” says Lucan, and the pot comes his way.',
+      ],
+      bust: [
+        'Lucan re-raised into the one hand that wanted him to.',
+        'Lucan leaves the way he played: over the top.',
+      ],
+      challenge: 'Lucan heard you raise. He would like to answer.',
+    },
+  },
+  {
+    id: 'zofia',
+    name: 'Zofia',
+    bio: 'Whatever you have decided about her, she heard you decide it.',
+    avatar: av('zofia', 'ffd5dc'),
+    bands: ['high'],
+    delta: { bluff: 0.06, aggression: 0.05 },
+    habit: 'shifter',
+    lines: {
+      seat: [
+        'Zofia watches who watches her.',
+        'Zofia plays the first hour for an audience and the second for money.',
+      ],
+      win: [
+        'Zofia had it this time. That was the trick.',
+        '“You were right about me,” says Zofia. “Yesterday.”',
+      ],
+      bust: [
+        'Zofia changed gears one hand late.',
+        'Zofia leaves you a read. It is out of date already.',
+      ],
+      challenge: 'Zofia knows what you think of her. She would like to discuss it.',
+    },
+  },
+  {
+    id: 'thabo',
+    name: 'Stacks Thabo',
+    bio: 'Bets the pot and then some. The name is a description.',
+    avatar: av('thabo', 'f4e7b6'),
+    bands: ['high'],
+    delta: { tightness: -0.06, aggression: 0.05 },
+    habit: 'overbettor',
+    lines: {
+      seat: [
+        'Stacks Thabo brings more chips than the rack was built for.',
+        'Stacks Thabo slides his stack forward to see how it looks there.',
+      ],
+      win: [
+        'Stacks Thabo bet more than the pot. Nobody wanted to find out.',
+        '“Too much?” asks Stacks Thabo, stacking it.',
+      ],
+      bust: [
+        'Stacks Thabo bet big into bigger.',
+        'Stacks Thabo’s last bet was his largest. It would be.',
+      ],
+      challenge: 'Stacks Thabo has a big bet and nobody to make it at.',
+    },
+  },
+  // Five more regulars at the high tables, kept by the fork (2026-12-24): the
+  // habits the mid tables have and the top rooms otherwise lack (a caller, a
+  // trapper, a barreler, a positional player and a check-raiser). Odile and
+  // Anneliese are locals (`home`), so the Main Event seats nobody soft.
   {
     id: 'odile',
     name: 'Odile',
@@ -649,55 +742,6 @@ export const CAST: readonly Character[] = [
     },
   },
   {
-    id: 'yevgenia',
-    name: 'Yevgenia',
-    bio: 'Plays four hands a night. Remembers all of yours.',
-    avatar: av('yevgenia', 'd1f4d0'),
-    bands: ['high'],
-    home: ['montecarlo'],
-    delta: { tightness: 0.2, aggression: -0.2 },
-    lines: {
-      seat: [
-        'Yevgenia folds her arms. It is a preview.',
-        'Yevgenia brings a book. She will finish it.',
-      ],
-      win: [
-        'Yevgenia plays a hand. The table takes note of the date.',
-        'Yevgenia turns a page and takes the pot.',
-      ],
-      bust: [
-        'Yevgenia marks her page and leaves.',
-        'Yevgenia played one hand too many. That makes five.',
-      ],
-      challenge: 'Yevgenia has put the book down. This is not nothing.',
-    },
-  },
-  {
-    id: 'cormac',
-    name: 'Cormac',
-    bio: 'Any two cards, any story. Tells it well.',
-    avatar: av('cormac', 'ffdfbf'),
-    bands: ['high'],
-    home: ['vegas'],
-    delta: { tightness: -0.15, aggression: 0.05, bluff: 0.12 },
-    lines: {
-      seat: [
-        'Cormac is mid-story when he sits. He was mid-story outside.',
-        'Cormac posts a blind nobody asked him for yet.',
-      ],
-      win: [
-        'Cormac shows the bluff. He always shows the bluff.',
-        '“And that,” says Cormac, “is the short version.”',
-      ],
-      bust: [
-        'Cormac’s story did not check out.',
-        'Cormac leaves with a better anecdote than he arrived with.',
-      ],
-      challenge: 'Cormac has a story about a hand you have not played yet.',
-      read: ['“You bet like I talk,” says Cormac. “Constantly.”'],
-    },
-  },
-  {
     id: 'amara',
     name: 'Amara',
     bio: 'Checks to you politely. Raises you politely.',
@@ -716,150 +760,6 @@ export const CAST: readonly Character[] = [
         'Amara wishes everyone a pleasant evening and means it.',
       ],
       challenge: 'Amara would hate to impose. She has booked the table anyway.',
-    },
-  },
-  {
-    id: 'henrik',
-    name: 'Henrik',
-    bio: 'Vegas since the old Strip. Bets like the rent is due.',
-    avatar: av('henrik', 'f4e7b6'),
-    bands: ['high'],
-    home: ['vegas'],
-    delta: { tightness: 0.05, bluff: 0.05 },
-    habit: 'overbettor',
-    lines: {
-      seat: [
-        'Henrik knows the dealer’s mother.',
-        'Henrik has had this seat since it was a different casino.',
-      ],
-      win: [
-        'Henrik bets the pot. It turns out he could afford to.',
-        '“House money,” says Henrik. It is not.',
-      ],
-      bust: [
-        'Henrik bet big once too often. He will be back by breakfast.',
-        'Henrik leaves by the door only locals use.',
-      ],
-      challenge: 'Henrik is at his usual table. He always is.',
-    },
-  },
-  {
-    id: 'isolde',
-    name: 'Isolde',
-    bio: 'Summers in Monaco. Re-raises on principle.',
-    avatar: av('isolde', 'c0aede'),
-    bands: ['high'],
-    home: ['montecarlo', 'penthouse'],
-    delta: { tightness: -0.05, aggression: 0.05 },
-    habit: 'threeBettor',
-    lines: {
-      seat: [
-        'Isolde arrives from a yacht nobody saw dock.',
-        'Isolde raises an eyebrow. It is practice.',
-      ],
-      win: [
-        'Isolde raised. Then she raised again.',
-        '“One more time,” says Isolde, and the pot agrees.',
-      ],
-      bust: ['Isolde re-raised the wrong evening.', 'Isolde is expected elsewhere. She always is.'],
-      challenge: 'Isolde has an hour before dinner. She will raise it.',
-    },
-  },
-
-  // Four who travel with a style and nothing else (2026-12-07): the style is
-  // the whole character, so the bio names it.
-  {
-    id: 'noor',
-    name: 'Half-Pot Noor',
-    bio: 'Never bet more than half the pot in her life. Has most of yours anyway.',
-    avatar: av('noor', 'd1f4d0'),
-    bands: ['high'],
-    habit: 'smallBall',
-    lines: {
-      seat: [
-        'Half-Pot Noor stacks her chips in small, even piles.',
-        'Half-Pot Noor orders a half portion and a full pot of tea.',
-      ],
-      win: [
-        'Half-Pot Noor took it a little at a time. It is all there now.',
-        '“Small pot,” says Half-Pot Noor, of a pot that was not.',
-      ],
-      bust: [
-        'Half-Pot Noor’s small bets met one large one.',
-        'Half-Pot Noor leaves a modest tip and no forwarding address.',
-      ],
-      challenge: 'Half-Pot Noor has a small proposal. They are always small, at first.',
-    },
-  },
-  {
-    id: 'lucan',
-    name: 'Lucan',
-    bio: 'Has never just called a raise. Suspects it is not allowed.',
-    avatar: av('lucan', 'b6e3f4'),
-    bands: ['high'],
-    habit: 'threeBettor',
-    lines: {
-      seat: [
-        'Lucan sits down and raises his chair an inch.',
-        'Lucan counts out a re-raise before anyone has raised.',
-      ],
-      win: [
-        'Lucan raised it back. He usually does; this time he had it.',
-        '“Again,” says Lucan, and the pot comes his way.',
-      ],
-      bust: [
-        'Lucan re-raised into the one hand that wanted him to.',
-        'Lucan leaves the way he played: over the top.',
-      ],
-      challenge: 'Lucan heard you raise. He would like to answer.',
-    },
-  },
-  {
-    id: 'zofia',
-    name: 'Zofia',
-    bio: 'Whatever you have decided about her, she heard you decide it.',
-    avatar: av('zofia', 'ffd5dc'),
-    bands: ['high'],
-    delta: { bluff: 0.06, aggression: 0.05 },
-    habit: 'shifter',
-    lines: {
-      seat: [
-        'Zofia watches who watches her.',
-        'Zofia plays the first hour for an audience and the second for money.',
-      ],
-      win: [
-        'Zofia had it this time. That was the trick.',
-        '“You were right about me,” says Zofia. “Yesterday.”',
-      ],
-      bust: [
-        'Zofia changed gears one hand late.',
-        'Zofia leaves you a read. It is out of date already.',
-      ],
-      challenge: 'Zofia knows what you think of her. She would like to discuss it.',
-    },
-  },
-  {
-    id: 'thabo',
-    name: 'Stacks Thabo',
-    bio: 'Bets the pot and then some. The name is a description.',
-    avatar: av('thabo', 'f4e7b6'),
-    bands: ['high'],
-    delta: { tightness: -0.06, aggression: 0.05 },
-    habit: 'overbettor',
-    lines: {
-      seat: [
-        'Stacks Thabo brings more chips than the rack was built for.',
-        'Stacks Thabo slides his stack forward to see how it looks there.',
-      ],
-      win: [
-        'Stacks Thabo bet more than the pot. Nobody wanted to find out.',
-        '“Too much?” asks Stacks Thabo, stacking it.',
-      ],
-      bust: [
-        'Stacks Thabo bet big into bigger.',
-        'Stacks Thabo’s last bet was his largest. It would be.',
-      ],
-      challenge: 'Stacks Thabo has a big bet and nobody to make it at.',
     },
   },
 
@@ -1043,6 +943,233 @@ export const CAST: readonly Character[] = [
       bust: ['“Tomorrow, then,” says Maud.', 'Maud waves you off. “Don’t be a stranger.”'],
     },
   },
+
+  // --- the bots ---------------------------------------------------------------
+  //
+  // Faces who sit only at Play Bots (config/bots.ts). Pinned, so the ladder, the
+  // Daily's draw and the scalp shelf are exactly who they were before: these
+  // fill out the levels, above all the first one, which the ladder's softest
+  // room starts too high for.
+  {
+    id: 'nigel',
+    name: 'Nigel',
+    bio: 'Asks whether a straight beats a flush. Every night.',
+    avatar: av('nigel-6', 'ffdfbf'),
+    bands: ['low'],
+    only: ['bots'],
+    delta: { tightness: -0.05 },
+    lines: {
+      seat: [
+        'Nigel asks who goes first. It is Nigel.',
+        '“Remind me about the blinds,” says Nigel.',
+      ],
+      win: [
+        '“Is that good?” says Nigel. It is good.',
+        'Nigel wins and checks the rules to be sure.',
+      ],
+      bust: ['“So a flush does beat it,” says Nigel.', 'Nigel thanks everybody, individually.'],
+    },
+  },
+  {
+    id: 'tilly',
+    name: 'Tilly',
+    bio: 'Here for the snacks. Stays for the snacks.',
+    avatar: av('tilly', 'ffd5dc'),
+    bands: ['low'],
+    only: ['bots'],
+    delta: { aggression: -0.1 },
+    lines: {
+      seat: ['Tilly moves the crisps to within reach.', 'Tilly asks if there is a dip.'],
+      win: ['Tilly rakes it in with the clean hand.', '“Oh, did I win?” says Tilly, mid-biscuit.'],
+      bust: ['Tilly is out, and nearer the kitchen.', 'Tilly takes the bowl along.'],
+    },
+  },
+  {
+    id: 'dot',
+    name: 'Dot',
+    bio: 'Every hand she’s dealt is her lucky one.',
+    avatar: av('dot-2', 'f4e7b6'),
+    bands: ['low'],
+    only: ['bots'],
+    delta: { tightness: -0.15 },
+    lines: {
+      seat: [
+        'Dot sets out four lucky charms. In a row.',
+        '“I’ve a feeling about tonight,” says Dot.',
+      ],
+      win: ['Dot thanks the rabbit’s foot.', '“Seven-four,” says Dot. “Never lets me down.”'],
+      bust: ['Dot swaps the charms round for next time.', '“Luck’s only resting,” says Dot.'],
+    },
+  },
+  {
+    id: 'colin',
+    name: 'Colin',
+    bio: 'Has never folded a king. Has met a lot of aces.',
+    avatar: av('colin', 'b6e3f4'),
+    bands: ['low'],
+    only: ['bots'],
+    delta: { tightness: -0.1, aggression: -0.1 },
+    habit: 'caller',
+    lines: {
+      seat: [
+        'Colin looks for kings. Colin finds one.',
+        '“I’ll see it,” says Colin, before the deal.',
+      ],
+      win: [
+        '“You have to call,” says Colin. This time, yes.',
+        'Colin turns over the king. Of course.',
+      ],
+      bust: ['“I had a king,” Colin explains.', 'Colin leaves, still calling.'],
+    },
+  },
+  {
+    id: 'raj',
+    name: 'Raj',
+    bio: 'Read the rules on the bus. It was a short ride.',
+    avatar: av('raj', 'c0aede'),
+    bands: ['low'],
+    only: ['bots'],
+    lines: {
+      seat: ['Raj has a page of notes. One side.', '“I’ve got the first half down,” says Raj.'],
+      win: ['“That was in the notes,” says Raj.', 'Raj underlines something.'],
+      bust: ['Raj will read the rest on the way home.', '“Didn’t get to that bit,” says Raj.'],
+    },
+  },
+  {
+    id: 'lottie',
+    name: 'Lottie',
+    bio: 'Likes suited cards. Any suit. Any cards.',
+    avatar: av('lottie-2', 'd1f4d0'),
+    bands: ['low'],
+    only: ['bots'],
+    delta: { tightness: -0.1, aggression: 0.05 },
+    lines: {
+      seat: ['Lottie sorts two cards by colour.', '“Oh, they match,” says Lottie, giving it away.'],
+      win: ['“Five of them,” says Lottie, delighted.', 'Lottie gets there on the river. Again.'],
+      bust: ['“One more heart,” says Lottie. There wasn’t.', 'Lottie leaves one card short.'],
+    },
+  },
+  {
+    id: 'hamish',
+    name: 'Hamish',
+    bio: 'Folds to a raise. Folds to a cough.',
+    avatar: av('hamish-2', 'b2dfdb'),
+    bands: ['low'],
+    only: ['bots'],
+    delta: { tightness: 0.2, aggression: -0.1 },
+    lines: {
+      seat: ['Hamish sits down near the door.', 'Hamish guards one chip in particular.'],
+      win: ['Hamish wins one and looks alarmed.', '“Nobody else wanted it?” says Hamish.'],
+      bust: ['Hamish is almost relieved.', '“That’s what I get for calling,” says Hamish.'],
+    },
+  },
+  {
+    id: 'bea',
+    name: 'Bea',
+    bio: 'Raises when she’s bored. Bores easily.',
+    avatar: av('bea', 'ffe0b2'),
+    bands: ['low'],
+    only: ['bots'],
+    delta: { aggression: 0.2, bluff: 0.1 },
+    lines: {
+      seat: ['Bea has raised. Nobody has dealt yet.', '“Are we playing or what?” says Bea.'],
+      win: [
+        '“Finally,” says Bea, stacking.',
+        'Bea wins it and is already looking at the next one.',
+      ],
+      bust: ['“Well, that was something,” says Bea.', 'Bea leaves at speed.'],
+    },
+  },
+  {
+    id: 'owen',
+    name: 'Owen',
+    bio: 'Keeps a spreadsheet. It says to fold.',
+    avatar: av('owen', 'd1f4d0'),
+    bands: ['mid'],
+    only: ['bots'],
+    delta: { tightness: 0.15 },
+    lines: {
+      seat: ['Owen opens the laptop. Then the game.', '“Row 4,112,” says Owen, sitting down.'],
+      win: ['Owen colours a cell green.', '“As forecast,” says Owen.'],
+      bust: ['Owen adds a column.', '“Within tolerance,” says Owen, standing.'],
+    },
+  },
+  {
+    id: 'marisol',
+    name: 'Marisol',
+    bio: 'Plays the player, not the cards. Sometimes the wrong player.',
+    avatar: av('marisol-2', 'ffd5dc'),
+    bands: ['mid'],
+    only: ['bots'],
+    delta: { bluff: 0.08 },
+    lines: {
+      seat: ['Marisol has you worked out. Nearly.', 'Marisol watches you, not the deal.'],
+      win: ['“I knew,” says Marisol. Possibly.', 'Marisol taps the felt. “That one was you.”'],
+      bust: ['“I’d have sworn,” says Marisol.', 'Marisol blames your face.'],
+    },
+  },
+  {
+    id: 'felix',
+    name: 'Felix',
+    bio: 'Bets first. Works out why later.',
+    avatar: av('felix-6', 'ffdfbf'),
+    bands: ['mid'],
+    only: ['bots'],
+    delta: { aggression: 0.18 },
+    lines: {
+      seat: ['Felix is in. In what, he’ll find out.', '“Let’s see,” says Felix, betting.'],
+      win: ['“There’s the reason,” says Felix.', 'Felix wins and thinks of an explanation.'],
+      bust: ['Felix knows why now.', '“In hindsight,” says Felix.'],
+    },
+  },
+  {
+    id: 'hana',
+    name: 'Hana',
+    bio: 'Says nothing until the river. Then says it with chips.',
+    avatar: av('hana', 'c0aede'),
+    bands: ['mid'],
+    only: ['bots'],
+    delta: { aggression: -0.05, bluff: 0.05 },
+    lines: {
+      seat: ['Hana nods. That’s the greeting.', 'Hana sits down so quietly you check twice.'],
+      win: ['Hana stacks it without a sound.', 'Hana’s chips do the talking.'],
+      bust: ['Hana bows out. Silently.', 'Hana leaves. You notice a hand later.'],
+    },
+  },
+  {
+    id: 'idris',
+    name: 'Idris',
+    bio: 'Knows what you’re about to do. Is polite about it.',
+    avatar: av('idris-6', 'b6e3f4'),
+    bands: ['high'],
+    only: ['bots'],
+    delta: { tightness: 0.05 },
+    lines: {
+      seat: [
+        '“After you,” says Idris, who knows already.',
+        'Idris straightens your chips for you.',
+      ],
+      win: ['“You weren’t to know,” says Idris.', 'Idris apologises, and stacks it.'],
+      bust: [
+        '“Very well played,” says Idris, meaning it.',
+        'Idris holds the door for the next player.',
+      ],
+    },
+  },
+  {
+    id: 'margaux',
+    name: 'Margaux',
+    bio: 'Checks like she has nothing. She has not got nothing.',
+    avatar: av('margaux-2', 'f4e7b6'),
+    bands: ['high'],
+    only: ['bots'],
+    habit: 'checkRaiser',
+    lines: {
+      seat: ['Margaux checks her coat. Then everything else.', '“Go ahead,” says Margaux. “Bet.”'],
+      win: ['“I did check,” says Margaux.', 'Margaux raises an eyebrow. After the pot.'],
+      bust: ['Margaux checks out.', '“Your turn to be clever,” says Margaux.'],
+    },
+  },
 ] as const
 
 /** Band by buy-in, so new venues are covered automatically. */
@@ -1187,8 +1314,22 @@ export function formFor(rng: () => number = Math.random): Form {
  * price bought, to the object.
  */
 export function profileFor(venue: Venue, ch: Character, form: Form = 'usual'): AiProfile {
+  // At Play Bots everybody plays their own game, the one their rating was
+  // measured on (config/bots.ts), so there is no table profile to lean on.
+  const own = venue.seatAi?.[ch.id]
+  return (
+    own ??
+    characterProfile(
+      venue.guests?.includes(ch.id) ? harderOf(venue.ai, homeRungFor(ch).ai) : venue.ai,
+      ch,
+      form,
+    )
+  )
+}
+
+/** A profile with a character's nudges and habit on it, leaned as far as `form` says. */
+export function characterProfile(base: AiProfile, ch: Character, form: Form = 'usual'): AiProfile {
   const clamp01 = (n: number) => Math.max(0, Math.min(1, n))
-  const base = venue.guests?.includes(ch.id) ? harderOf(venue.ai, homeRungFor(ch).ai) : venue.ai
   const scale = FORM_SCALE[form]
   return {
     ...base,

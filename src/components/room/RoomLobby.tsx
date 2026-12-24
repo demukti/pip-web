@@ -13,6 +13,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Check, Copy, LogOut, Plus, Share2, Users, X } from 'lucide-react'
 import { AppBar, AppBarAction } from '@/components/AppBar'
 import { InviteFriendsDialog } from '@/components/social/InviteFriendsDialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { TableStyleContext } from '@/components/table/parts'
 import { TableFelt, TableRoom } from '@/components/table/surface'
 import { avatarRingById, dealerButtonById } from '@/config/cosmetics'
@@ -47,13 +48,16 @@ export function RoomLobby({
   live,
   onLeave,
   onLeaveGame,
+  onClose,
 }: {
   view: RoomView
   live: boolean
-  /** Back. At a slow game the seat stays yours. */
+  /** Back. At a slow game, and for the host of a live room, the seat stays theirs. */
   onLeave: () => void
-  /** A slow game: give up your seat on purpose. */
+  /** Where Back keeps your seat: give it up on purpose. */
   onLeaveGame?: () => void
+  /** The host: close the room for everybody. */
+  onClose: () => void
 }) {
   const money = useMoney()
   const isMobile = useIsMobile()
@@ -71,7 +75,11 @@ export function RoomLobby({
   const finish = tableFinishById(useProfile((s) => s.tableFinish))
   const ring = avatarRingById(useProfile((s) => s.avatarRing))
   const dealerButton = dealerButtonById(useProfile((s) => s.dealerButton))
-  const tableStyle = useMemo(() => ({ ring, button: dealerButton }), [ring, dealerButton])
+  const brightRail = finish?.rail !== undefined
+  const tableStyle = useMemo(
+    () => ({ ring, button: dealerButton, brightRail }),
+    [ring, dealerButton, brightRail],
+  )
   const [copied, markCopied] = useCopied()
   /** The seat whose camera is open large, if any. */
   const [big, setBig] = useState<string | null>(null)
@@ -85,6 +93,8 @@ export function RoomLobby({
   const positions = feltSeatPositions(chairs, g)
   const host = view.players.find((p) => p.host)
   const slow = view.kind === 'slow'
+  // Back keeps the seat, so standing up has its own button.
+  const keeps = slow || view.isHost
   const canDeal = view.isHost && view.players.length >= 2
   const full = view.players.length >= view.maxSeats
   // A full ring's chairs draw smaller on a phone, as its seats do (`FeltSeat` `crowded`).
@@ -125,6 +135,10 @@ export function RoomLobby({
   // Friends on Pip get a push and a Join; the link is for everybody else.
   const hasFriendsList = useSocial((s) => Boolean(s.me))
   const [inviting, setInviting] = useState(false)
+  // Leaving with people seated: close it for them, or pass it on.
+  const [asking, setAsking] = useState(false)
+  // Who the room passes to: whoever has been here longest (`leave` in lib/multiplayer/room).
+  const heir = view.isHost ? others.find((p) => !p.bot) : undefined
 
   const link = inviteLink(view.code)
   const share = async () => {
@@ -156,18 +170,19 @@ export function RoomLobby({
         <AppBar
           className="z-20"
           leading="back"
-          backLabel={slow ? 'Back' : 'Leave'}
+          backLabel={keeps ? 'Back' : 'Leave'}
           showWordmark={false}
           onBack={onLeave}
           actions={
             <>
               {live && !isMobile && <MediaControls bar />}
-              {slow && onLeaveGame && (
+              {keeps && onLeaveGame && (
                 <AppBarAction
-                  label="Leave this game"
+                  label={slow ? 'Leave this game' : 'Leave this room'}
                   onClick={() => {
                     sound.play('tap')
-                    onLeaveGame()
+                    if (heir) setAsking(true)
+                    else onLeaveGame()
                   }}
                 >
                   <LogOut className="size-4" />
@@ -196,7 +211,13 @@ export function RoomLobby({
             isMobile ? 'mx-0.5 mt-1' : 'mx-auto mt-2 w-full max-w-6xl',
           )}
         >
-          <TableFelt geometry={g} swatch={finish?.swatch} accent={accent} compact={isMobile} />
+          <TableFelt
+            geometry={g}
+            swatch={finish?.swatch}
+            rail={finish?.rail}
+            accent={accent}
+            compact={isMobile}
+          />
 
           {/* The code, on the cloth where the cards will land. */}
           <div
@@ -377,7 +398,14 @@ export function RoomLobby({
             </div>
           )}
 
-          {slow && <PushPrompt />}
+          {keeps && (
+            <PushPrompt question={view.isHost ? 'Tell you when someone joins?' : undefined} />
+          )}
+          {view.isHost && !canDeal && (
+            <p className="text-center text-sm text-muted-foreground">
+              Your table stays open if you go back.
+            </p>
+          )}
 
           {view.isHost ? (
             <div className="flex w-full gap-2">
@@ -411,6 +439,36 @@ export function RoomLobby({
             </p>
           )}
         </div>
+        <Dialog open={asking && heir !== undefined} onOpenChange={setAsking}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>{slow ? 'Close this game?' : 'Close this room?'}</DialogTitle>
+            </DialogHeader>
+            <p className="text-sm text-muted-foreground">
+              Close it for everyone, or leave and {heir?.name} becomes the host.
+            </p>
+            <div className="mt-2 flex flex-col gap-2">
+              <button
+                onClick={() => {
+                  sound.play('tap')
+                  onClose()
+                }}
+                className="rounded-2xl bg-primary py-3 font-semibold text-primary-foreground transition hover:bg-primary/90"
+              >
+                Close for everyone
+              </button>
+              <button
+                onClick={() => {
+                  sound.play('tap')
+                  onLeaveGame?.()
+                }}
+                className="rounded-2xl bg-foreground/[0.08] py-3 font-semibold transition hover:bg-foreground/[0.14]"
+              >
+                Just leave
+              </button>
+            </div>
+          </DialogContent>
+        </Dialog>
         <InviteFriendsDialog
           open={inviting}
           onOpenChange={setInviting}

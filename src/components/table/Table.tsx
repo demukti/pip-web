@@ -8,6 +8,7 @@ import { AppBar, AppBarAction } from '@/components/AppBar'
 import { AwardChip } from '@/components/AwardChip'
 import { ActionBar } from './ActionBar'
 import { TableKeysDialog, useTableKeyboard, useTableKeys } from './keys'
+import { BOTS_VENUE_ID } from '@/config/bots'
 import { KeyBadge } from '@/components/KeyBadge'
 import { handoverKeyFor, type KeyTarget } from '@/lib/tableKeys'
 import { ActionRow } from './ActionRow'
@@ -24,6 +25,7 @@ import { LeaveDialog } from './LeaveDialog'
 import { AskCoachButton, AskCoachCard } from './AskCoach'
 import { PlayerDialog } from './PlayerDialog'
 import { RunRecap } from './RunRecap'
+import { LastSessionOffer } from '@/components/review/ReviewOffer'
 import { useGame } from '@/store/game'
 import { useProfile } from '@/store/profile'
 import { useSync } from '@/store/sync'
@@ -84,14 +86,19 @@ export function Table() {
   // The freeroll offer opens a table, so it is decided on the spendable Roll by
   // the same function the route uses (lib/sitDown). The rebuy below is not: it
   // spends `roll` at a table already open here and reclaims nothing.
-  const freerollOffered = useFreerollOnOffer()
+  const brokeOffer = useFreerollOnOffer()
   // The player's own furniture, handed to the felt in one value (see
   // `TableStyleContext` in ./parts). Selected field by field rather than as an
   // object so that a re-render of the profile for any other reason — the Roll
   // moving, a hand being recorded — does not rebuild this on every action.
   const ring = avatarRingById(useProfile((s) => s.avatarRing))
   const dealerButton = dealerButtonById(useProfile((s) => s.dealerButton))
-  const tableStyle = useMemo(() => ({ ring, button: dealerButton }), [ring, dealerButton])
+  const finish = tableFinishById(useProfile((s) => s.tableFinish))
+  const brightRail = finish?.rail !== undefined
+  const tableStyle = useMemo(
+    () => ({ ring, button: dealerButton, brightRail }),
+    [ring, dealerButton, brightRail],
+  )
   const adjustRoll = useProfile((s) => s.adjustRoll)
   const money = useMoney()
   const isMobile = useIsMobile()
@@ -109,7 +116,6 @@ export function Table() {
   const handIndex = useGame((s) => s.handIndex)
   // The table finish in play is the cloth. Absent, the plain table: graphite
   // lit in the venue's colour (see `TableFelt`).
-  const finish = tableFinishById(useProfile((s) => s.tableFinish))
   const seatActions = useSeatActions(hand, handIndex)
 
   // The spectator's peek at an open seat, memoised on the hand rather than
@@ -221,6 +227,16 @@ export function Table() {
     leave()
     router.push('/game')
   }
+  // Play Bots: back to the roster, and a rematch with the same company.
+  const bots = venue.id === BOTS_VENUE_ID
+  const goBots = () => {
+    sound.play('tap')
+    leave()
+    router.push('/game/bots')
+  }
+  // Out of chips, the freeroll is the way back. A friendly game costs nothing, so
+  // nobody has to stop playing one to go and earn some.
+  const freerollOffered = brokeOffer && !venue.friendly
   // The end-of-run card's main button. The Welcome Table carries on into the
   // welcome flow; any other tournament sits you down at the table the lobby's
   // Next up card would pick (lib/nextUp), read after the prize has landed.
@@ -238,33 +254,47 @@ export function Table() {
           router.push('/welcome?step=save')
         },
       }
-    : next
-      ? {
-          label: `Play ${next.venue.name}`,
-          go: () => {
-            sound.play('call')
-            leave()
-            // Same table again: the route would not re-run on a push to itself.
-            // It is sat down at the size this run was (`withSeats`, a no-op
-            // anywhere the size is not a choice).
-            if (next.venue.id === venue.id)
-              window.location.assign(playPath(withSeats(next.venue, venue.seats)))
-            else router.push(`/play/${next.venue.id}`)
-          },
-        }
-      : null
+    : bots
+      ? roll >= venue.buyIn
+        ? {
+            label: venue.friendly ? 'Play again' : `Play again for ${money(venue.buyIn)}`,
+            go: () => {
+              sound.play('call')
+              leave()
+              // The same route, which would not re-run on a push to itself.
+              window.location.assign(`/play/${venue.id}`)
+            },
+          }
+        : { label: 'Pick another game', go: goBots }
+      : next
+        ? {
+            label: `Play ${next.venue.name}`,
+            go: () => {
+              sound.play('call')
+              leave()
+              // Same table again: the route would not re-run on a push to itself.
+              // It is sat down at the size this run was (`withSeats`, a no-op
+              // anywhere the size is not a choice).
+              if (next.venue.id === venue.id)
+                window.location.assign(playPath(withSeats(next.venue, venue.seats)))
+              else router.push(`/play/${next.venue.id}`)
+            },
+          }
+        : null
   const cashOutAndLeave = () => {
     // `cashOutValue` handles the freeroll (the stack is the house's, so it pays
     // nothing) and the two venues whose table stack isn't the buy-in.
     if (hero) adjustRoll(cashOutValue(venue, hero.stack))
     useProfile.getState().recordRollPoint()
-    goHome()
+    if (bots) goBots()
+    else goHome()
   }
-  // Offered only where there is a session to read and only to somebody it is
-  // for — `member` was handed in at sit-down, exactly as "Watch it out" gets
-  // it, so nothing here looks up entitlement and nothing about buying reaches
-  // the game loop (tests/membershipSurfaces.test.ts).
-  const canReview = member && reviewableVenue(venue)
+  // Offered wherever there is a session to read, to everybody (Will,
+  // 2026-12-21): the review's summary is free and one full review a day is
+  // (lib/membership/freeReview). `/game/review` decides what a player without
+  // the membership gets; nothing here looks up entitlement and nothing about
+  // buying reaches the game loop (tests/membershipSurfaces.test.ts).
+  const canReview = reviewableVenue(venue)
   const goReview = () => {
     sound.play('tap')
     leave()
@@ -452,7 +482,7 @@ export function Table() {
           <AppBar
             className="z-20"
             leading="back"
-            backLabel="Venues"
+            backLabel={bots ? 'Bots' : 'Venues'}
             showWordmark={false}
             // The first game: onboarding offers the account right after it,
             // so the bar doesn't as well.
@@ -482,6 +512,7 @@ export function Table() {
             <TableFelt
               geometry={g}
               swatch={finish?.swatch}
+              rail={finish?.rail}
               accent={venue.accent}
               compact={isMobile}
             />
@@ -625,6 +656,7 @@ export function Table() {
             freeroll={venue.freeroll === true}
             daily={venue.daily === true}
             cash={venue.cash === true}
+            friendly={venue.friendly === true}
             score={venue.scoreHands !== undefined}
             onConfirm={cashOutAndLeave}
             onReview={canReview ? cashOutAndReview : undefined}
@@ -688,9 +720,15 @@ export function Table() {
                   key="bust-cash"
                   title="Out of chips"
                   subtitle="The table’s still running — buy back in, or call it a session."
+                  detail={
+                    canReview && (
+                      <div className="mt-6 rounded-3xl bg-white/5 p-5">
+                        <LastSessionOffer onReview={goReview} />
+                      </div>
+                    )
+                  }
                   onPeek={peek}
                   onHome={goHome}
-                  onReview={canReview ? goReview : undefined}
                   primaryLabel={
                     freerollOffered
                       ? 'Play the freeroll'
@@ -726,20 +764,26 @@ export function Table() {
                   }
                   detail={
                     recap && (
-                      <RunRecap recap={recap} member={member} accountOffer={!venue.welcome} />
+                      <RunRecap
+                        recap={recap}
+                        member={member}
+                        accountOffer={!venue.welcome}
+                        onReview={canReview ? goReview : undefined}
+                      />
                     )
                   }
                   onPeek={peek}
                   onHome={venue.welcome ? undefined : goHome}
-                  onReview={canReview ? goReview : undefined}
-                  secondaryLabel={canWatch ? 'Watch it out' : undefined}
+                  secondaryLabel={canWatch ? 'Watch it out' : bots ? 'Change bots' : undefined}
                   onSecondary={
                     canWatch
                       ? () => {
                           sound.play('tap')
                           watchItOut()
                         }
-                      : undefined
+                      : bots
+                        ? goBots
+                        : undefined
                   }
                   primaryLabel={
                     freerollOffered && !venue.welcome ? 'Play the freeroll' : endPrimary?.label
@@ -769,7 +813,11 @@ export function Table() {
               <EndOverlay
                 key="won"
                 title="Champion"
-                subtitle={`You took it down — +${money(venue.prize + lastBounty)} to your Roll`}
+                subtitle={
+                  venue.friendly
+                    ? 'You took it down'
+                    : `You took it down — +${money(venue.prize + lastBounty)} to your Roll`
+                }
                 detail={
                   <>
                     {newAwards.length > 0 && (
@@ -786,13 +834,19 @@ export function Table() {
                       </div>
                     )}
                     {recap && (
-                      <RunRecap recap={recap} member={member} accountOffer={!venue.welcome} />
+                      <RunRecap
+                        recap={recap}
+                        member={member}
+                        accountOffer={!venue.welcome}
+                        onReview={canReview ? goReview : undefined}
+                      />
                     )}
                   </>
                 }
                 onPeek={peek}
                 onHome={venue.welcome ? undefined : goHome}
-                onReview={canReview ? goReview : undefined}
+                secondaryLabel={bots ? 'Change bots' : undefined}
+                onSecondary={bots ? goBots : undefined}
                 primaryLabel={endPrimary?.label}
                 onPrimary={endPrimary?.go}
                 celebrate
@@ -842,7 +896,6 @@ function EndOverlay({
   onPrimary,
   secondaryLabel,
   onSecondary,
-  onReview,
 }: {
   title: string
   subtitle: string
@@ -867,17 +920,23 @@ function EndOverlay({
    */
   secondaryLabel?: string
   onSecondary?: () => void
-  /**
-   * Open the session review.
-   *
-   * Sits with the recap card rather than in the stack of buttons below,
-   * because it belongs to the account of how the run went rather than to the
-   * decision about what to do next. Absent unless the table is one the review
-   * covers and the player is one it is for — decided by the caller from what
-   * the store was handed at sit-down, never by asking here.
-   */
-  onReview?: () => void
 }) {
+  // **One primary, one row of equals, one way out** (Will, 2026-12-20). This
+  // card had grown six actions in four styles: an underlined link under the
+  // subtitle, an outlined pill under the recap, a solid button, another
+  // underlined link and a plain one. Now the thing to do next is the one solid
+  // button; looking back (the last hand, watching it out) is a row of identical
+  // quiet buttons; the game review sits in the recap card with the count of
+  // good moves and mistakes it opens on (2026-12-21); and leaving is one line of text at the foot.
+  // Everything is the recap card's width.
+  const looks: { label: string; go: () => void; icon?: React.ReactNode }[] = [
+    ...(onPeek ? [{ label: 'Last hand', go: onPeek }] : []),
+    ...(secondaryLabel && onSecondary ? [{ label: secondaryLabel, go: onSecondary }] : []),
+  ]
+  const solid =
+    'flex min-h-12 w-full items-center justify-center rounded-2xl bg-white px-6 py-3.5 font-semibold text-black transition hover:bg-white/90 active:scale-[0.98]'
+  // With nothing to do next, the way out is the main button, as it always was.
+  const homeIsMain = !(primaryLabel && onPrimary)
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -888,76 +947,64 @@ function EndOverlay({
       {/* Centred while it fits, scrollable when it doesn't. The recap card put
           real content in here, and a centred box with no way to scroll runs
           off the top *and* the bottom at 200% text (docs/design.md). */}
-      <div className="flex min-h-full flex-col items-center justify-center gap-6 px-6 py-10">
+      {/* The overlay covers the felt's own safe-area padding, so it pads itself
+          clear of the notch and the home bar. */}
+      <div className="flex min-h-full flex-col items-center justify-center px-6 pt-[calc(env(safe-area-inset-top)+2.5rem)] pb-[calc(env(safe-area-inset-bottom)+2.5rem)]">
         <motion.div
-          initial={{ scale: 0.85, opacity: 0 }}
+          initial={{ scale: 0.92, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
-          transition={{ type: 'spring', stiffness: 240, damping: 20 }}
-          className="w-full max-w-md text-center"
+          transition={{ type: 'spring', stiffness: 240, damping: 22 }}
+          className="w-full max-w-sm text-center"
         >
           {/* The overlay is always dark, so text is white regardless of theme. */}
           <h2
             className={cn(
-              'text-5xl font-semibold tracking-tight sm:text-6xl',
+              'text-4xl font-semibold tracking-tight sm:text-5xl',
               celebrate ? 'text-pip' : 'text-white',
             )}
           >
             {title}
           </h2>
-          <p className="mt-3 text-white/60">{subtitle}</p>
-          {onPeek && (
-            <button
-              onClick={onPeek}
-              className="mx-auto mt-2 block text-sm text-white/60 underline underline-offset-4 transition hover:text-white"
-            >
-              See the last hand
-            </button>
-          )}
+          <p className="mt-2 text-white/60">{subtitle}</p>
           {detail}
-          {onReview && (
-            <button
-              onClick={onReview}
-              className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/20 px-5 py-2.5 text-sm font-medium text-white/85 transition hover:bg-white/10 active:scale-[0.98]"
-            >
-              <History className="size-4" />
-              Review the session
-            </button>
-          )}
+
+          <div className="mt-6 flex flex-col gap-2.5">
+            {primaryLabel && onPrimary && (
+              <button type="button" onClick={onPrimary} className={solid}>
+                {primaryLabel}
+              </button>
+            )}
+            {looks.length > 0 && (
+              <div className="flex gap-2">
+                {looks.map((look) => (
+                  <button
+                    key={look.label}
+                    type="button"
+                    onClick={look.go}
+                    className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/10 px-2 text-sm font-medium text-white/85 transition hover:bg-white/15 active:scale-[0.98]"
+                  >
+                    {look.icon}
+                    <span className="truncate">{look.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {onHome &&
+              (homeIsMain ? (
+                <button type="button" onClick={onHome} className={solid}>
+                  Back to Home
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onHome}
+                  className="mx-auto flex min-h-11 items-center px-3 text-sm text-white/60 transition hover:text-white"
+                >
+                  Back to Home
+                </button>
+              ))}
+          </div>
         </motion.div>
-        <div className="flex flex-col items-center gap-3">
-          {primaryLabel && onPrimary && (
-            <button
-              onClick={onPrimary}
-              className="rounded-2xl bg-white px-8 py-3.5 font-semibold text-black transition hover:bg-white/90 active:scale-[0.98]"
-            >
-              {primaryLabel}
-            </button>
-          )}
-          {secondaryLabel && onSecondary && (
-            <button
-              onClick={onSecondary}
-              className={cn(
-                primaryLabel
-                  ? 'text-sm text-white/75 underline underline-offset-4 transition hover:text-white'
-                  : 'rounded-2xl bg-white px-8 py-3.5 font-semibold text-black transition hover:bg-white/90 active:scale-[0.98]',
-              )}
-            >
-              {secondaryLabel}
-            </button>
-          )}
-          {onHome && (
-            <button
-              onClick={onHome}
-              className={cn(
-                primaryLabel || secondaryLabel
-                  ? 'text-sm text-white/60 transition hover:text-white'
-                  : 'rounded-2xl bg-white px-8 py-3.5 font-semibold text-black transition hover:bg-white/90 active:scale-[0.98]',
-              )}
-            >
-              Back to venues
-            </button>
-          )}
-        </div>
       </div>
     </motion.div>
   )

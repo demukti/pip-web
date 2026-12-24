@@ -27,6 +27,8 @@
 
 import { admin, env, UNSUBSCRIBE_FUNCTION_URL } from '../_shared/service.ts'
 import {
+  ACCOUNT_WELCOME_WAIT_MS,
+  ACCOUNT_WELCOME_WINDOW_MS,
   FROM,
   REPLY_TO,
   SENT_COLUMN,
@@ -38,6 +40,7 @@ import {
   type PrefsRow,
   readFacts,
   render,
+  renderAccountWelcome,
   sameSecret,
   snapshotOf,
   unsubscribePageUrl,
@@ -142,6 +145,56 @@ async function factsFor(ids: string[]): Promise<Map<string, Facts>> {
   return out
 }
 
+/** Past this many rated decisions a rating is on the board (lib/rating/maths). */
+const BOARD_DECISIONS = 50
+
+/**
+ * What the Monday summary says beyond the profile: the Pip Rating and the
+ * place on the board, and for a member the games kept this week. Read only
+ * for the players a summary is about to go to. A read that fails leaves its
+ * line out rather than failing the email.
+ */
+async function addDigestFacts(due: Due[], now: Date): Promise<void> {
+  const weekAgo = new Date(now.getTime() - 7 * 86_400_000).toISOString()
+  await mapLimit(due, 5, async (d) => {
+    const facts = d.facts
+    if (!facts) return
+    const { data: mine } = await admin
+      .from('ratings')
+      .select('rating, rated_decisions, hidden, flagged')
+      .eq('user_id', d.row.user_id)
+      .maybeSingle()
+    if (mine && typeof mine.rating === 'number') {
+      const value = Math.round(mine.rating)
+      let place: number | null = null
+      let of: number | null = null
+      if (!mine.hidden && !mine.flagged && (mine.rated_decisions as number) >= BOARD_DECISIONS) {
+        const board = () =>
+          admin
+            .from('ratings')
+            .select('user_id', { count: 'exact', head: true })
+            .eq('hidden', false)
+            .eq('flagged', false)
+            .gte('rated_decisions', BOARD_DECISIONS)
+        const [above, all] = await Promise.all([board().gt('rating', mine.rating), board()])
+        if (above.count !== null && all.count !== null && !above.error && !all.error) {
+          place = above.count + 1
+          of = all.count
+        }
+      }
+      facts.rating = { value, place, of }
+    }
+    if (facts.member) {
+      const { count, error } = await admin
+        .from('games')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', d.row.user_id)
+        .gte('ended_at', weekAgo)
+      facts.gamesToReview = error ? null : count
+    }
+  })
+}
+
 /** The account's email address, from Auth. Null for a deleted or address-less user. */
 async function addressOf(userId: string): Promise<string | null> {
   const { data, error } = await admin.auth.admin.getUserById(userId)
@@ -186,6 +239,7 @@ async function idempotencyKey(kind: Kind, now: Date, ids: string[]): Promise<str
 
 interface Message {
   from: string
+  reply_to: string
   to: string[]
   subject: string
   html: string
@@ -228,9 +282,13 @@ Deno.serve(async (req) => {
 
   let rows: PrefsRow[]
   let facts: Map<string, Facts>
+  let accounts: NewAccount[]
+  let welcomed: Set<string>
   try {
     rows = await optedIn()
     facts = await factsFor(rows.map((r) => r.user_id))
+    accounts = await newAccounts(now)
+    welcomed = await welcomedToday(now)
   } catch (err) {
     console.error('send-emails: reading prefs or profiles failed:', err)
     return json({ error: 'read-failed' }, 500)
@@ -238,10 +296,19 @@ Deno.serve(async (req) => {
 
   const due: Due[] = []
   for (const row of rows) {
+    // One email a day in all: an account welcome today holds everything else.
+    if (welcomed.has(row.user_id)) continue
     const f = facts.get(row.user_id) ?? null
     const kind = dueKind(row, f, now)
     if (kind) due.push({ row, facts: f, kind })
   }
+
+  // The summary's extra lines, only for the players it is going to. After
+  // `dueKind`, so nothing here changes who is due.
+  await addDigestFacts(
+    due.filter((d) => d.kind === 'digest'),
+    now,
+  ).catch((err) => console.error('send-emails: reading ratings or games failed:', err))
 
   const dueCounts = Object.fromEntries(
     KINDS.map((k) => [k, due.filter((d) => d.kind === k).length]),
@@ -251,12 +318,21 @@ Deno.serve(async (req) => {
       dry: true,
       now: now.toISOString(),
       considered: rows.length,
-      due: dueCounts,
-      players: due.map((d) => ({ user_id: d.row.user_id, kind: d.kind })),
+      due: { ...dueCounts, 'account-welcome': accounts.length },
+      players: [
+        ...due.map((d) => ({ user_id: d.row.user_id, kind: d.kind })),
+        ...accounts.map((a) => ({ user_id: a.user_id, kind: 'account-welcome' })),
+      ],
     })
   }
 
-  const report = { considered: rows.length, due: dueCounts, sent: 0, skipped: 0, failed: 0 }
+  const report = {
+    considered: rows.length,
+    due: { ...dueCounts, 'account-welcome': accounts.length },
+    sent: 0,
+    skipped: 0,
+    failed: 0,
+  }
 
   for (const kind of KINDS) {
     for (const batch of chunks(
@@ -342,7 +418,9 @@ Deno.serve(async (req) => {
           async (d) => {
             const { error } = await admin
               .from('email_prefs')
-              .update({ digest_snapshot: snapshotOf(d.facts as Facts, now) })
+              .update({
+                digest_snapshot: snapshotOf(d.facts as Facts, now, d.row.digest_snapshot),
+              })
               .eq('user_id', d.row.user_id)
             if (error) console.error(`send-emails: snapshot for ${d.row.user_id} failed:`, error)
           },
@@ -351,6 +429,106 @@ Deno.serve(async (req) => {
     }
   }
 
+  const welcomes = await sendAccountWelcomes(accounts, now)
+  report.sent += welcomes.sent
+  report.skipped += welcomes.skipped
+  report.failed += welcomes.failed
+
   console.log(`send-emails: ${JSON.stringify(report)}`)
   return json(report)
 })
+
+// --- the account welcome ---------------------------------------------------
+//
+// One email when an account is made, to a player who has not answered about
+// email (docs/email.md rule 1; 20261220180000_account_welcome.sql). It has no
+// `email_prefs` row to stamp, so its claim is the `account_welcomes` row
+// itself: inserted before the send, taken back if the send does not happen.
+
+interface NewAccount {
+  user_id: string
+  email: string
+}
+
+/** Accounts due the welcome right now. */
+async function newAccounts(now: Date): Promise<NewAccount[]> {
+  const { data, error } = await admin.rpc('account_welcomes_due', {
+    p_since: new Date(now.getTime() - ACCOUNT_WELCOME_WINDOW_MS).toISOString(),
+    p_until: new Date(now.getTime() - ACCOUNT_WELCOME_WAIT_MS).toISOString(),
+  })
+  if (error) throw error
+  return (data ?? []) as NewAccount[]
+}
+
+/** Players sent an account welcome today, who are owed nothing else today. */
+async function welcomedToday(now: Date): Promise<Set<string>> {
+  const { data, error } = await admin
+    .from('account_welcomes')
+    .select('user_id')
+    .gte('sent_at', `${dayKey(now)}T00:00:00Z`)
+  if (error) throw error
+  return new Set((data ?? []).map((r) => r.user_id as string))
+}
+
+async function sendAccountWelcomes(
+  accounts: NewAccount[],
+  now: Date,
+): Promise<{ sent: number; skipped: number; failed: number }> {
+  const out = { sent: 0, skipped: 0, failed: 0 }
+  for (const batch of chunks(accounts, BATCH)) {
+    const allowed = batch.filter((a) => !ALLOWLIST || ALLOWLIST.has(a.email.toLowerCase()))
+    out.skipped += batch.length - allowed.length
+    if (!allowed.length) continue
+
+    // The claim: a row per account. Two runs at once race on the primary key,
+    // and only the rows this run inserted come back.
+    const { data, error } = await admin
+      .from('account_welcomes')
+      .upsert(
+        allowed.map((a) => ({ user_id: a.user_id, sent_at: now.toISOString() })),
+        { onConflict: 'user_id', ignoreDuplicates: true },
+      )
+      .select('user_id, unsubscribe_token')
+    if (error) {
+      console.error('send-emails: claiming account welcomes failed:', error)
+      out.failed += allowed.length
+      continue
+    }
+    const tokens = new Map(
+      (data ?? []).map((r) => [r.user_id as string, r.unsubscribe_token as string]),
+    )
+    const mine = allowed.filter((a) => tokens.has(a.user_id))
+    out.skipped += allowed.length - mine.length
+    if (!mine.length) continue
+
+    const messages: Message[] = mine.map((a) => {
+      const token = tokens.get(a.user_id) as string
+      const email = renderAccountWelcome(unsubscribePageUrl(token))
+      return {
+        from: FROM,
+        reply_to: REPLY_TO,
+        to: [a.email],
+        subject: email.subject,
+        html: email.html,
+        text: email.text,
+        headers: listUnsubscribeHeaders(UNSUBSCRIBE_FUNCTION_URL, token),
+        tags: [{ name: 'kind', value: 'account-welcome' }],
+      }
+    })
+    const ids = mine.map((a) => a.user_id)
+    const key = `pip-account-welcome-${(await idempotencyKey('welcome', now, ids)).slice(-32)}`
+    const ok = await sendBatch(messages, key).catch((err) => {
+      console.error('send-emails: Resend request failed:', err)
+      return false
+    })
+    if (ok) {
+      out.sent += mine.length
+      continue
+    }
+    // Not sent: take the rows back, so the next hour tries again.
+    const { error: undo } = await admin.from('account_welcomes').delete().in('user_id', ids)
+    if (undo) console.error('send-emails: releasing account welcomes failed:', undo)
+    out.failed += mine.length
+  }
+  return out
+}

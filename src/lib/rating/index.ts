@@ -7,7 +7,7 @@
 // kind it was.
 
 import type { GradedDecision } from '@/lib/review/grade'
-import { decisionLoss, type RatingKind } from './maths'
+import { decisionLoss, decisionStake, type RatingKind } from './maths'
 
 export * from './maths'
 
@@ -29,25 +29,33 @@ export function ratingKindOf(d: Pick<GradedDecision, 'street' | 'folded'>): Rati
   return `${d.street}-${d.folded ? 'fold' : 'call'}`
 }
 
-/** What one decision weighs: the big blinds in the pot it was made in, price included. */
+/**
+ * What one decision weighs: the big blinds in the pot it was made in, price
+ * included, held to the cap. The server refuses a stake past the cap, and one
+ * refused decision refuses every hand sent with it.
+ */
 export function ratedStake(d: Pick<GradedDecision, 'pot' | 'toCall'>, bigBlind: number): number {
-  return bigBlind > 0 ? (d.pot + d.toCall) / bigBlind : 0
+  return bigBlind > 0 ? decisionStake((d.pot + d.toCall) / bigBlind) : 0
 }
 
 /**
  * The band a rating sits in, named plainly. Not venue names: the calibration
  * (docs/rating.md) found the ladder's regulars do not rate in ladder order, so
- * "plays like the Penthouse" would be a claim the numbers do not back. Nor the
- * Roll's titles in config/ranks.ts, which measure something else.
+ * "plays like the Penthouse" would be a claim the numbers do not back.
+ *
+ * This is a player's one rank, everywhere Pip shows one (Will, 2026-12-23). The
+ * Roll used to have titles of its own; what is left of them is four award chips.
  */
 export const RATING_BANDS = [
   { name: 'Novice', min: 0 },
-  { name: 'Steady', min: 800 },
-  { name: 'Solid', min: 1200 },
-  { name: 'Strong', min: 1600 },
+  { name: 'Steady', min: 600 },
+  { name: 'Solid', min: 1000 },
+  { name: 'Strong', min: 1500 },
   { name: 'Expert', min: 2000 },
-  { name: 'Master', min: 2400 },
+  { name: 'Master', min: 2500 },
 ] as const
+
+export type BandName = (typeof RATING_BANDS)[number]['name']
 
 /** The band a rating is in, the next one up, and how far through this band it is. */
 export function bandProgress(rating: number): {

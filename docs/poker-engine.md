@@ -162,8 +162,20 @@ equity + pot odds + a personality.
 - **First in, a skilled seat raises or folds** (Hold'em): it opens a share of all
   starting hands by players left behind (`OPENING`, `preflopPercentile`), so the
   button steals and under the gun stays tight. Scaled steeply with tightness so
-  the ladder still enters fewer pots at every rung; the Main Event opens 8% under
-  the gun and 21% on the button.
+  the ladder still enters fewer pots at every rung; on `OPENING` alone the Main
+  Event opens 8% under the gun and 21% on the button.
+- **Deep, the top tables open by the chart** (`chartOpens`, `CHART_OPENS` in
+  `config/aiGates.ts`, 2026-12-21): first in from the four seats the opening
+  chart covers, with 25 big blinds or more, a seat opens exactly what the chart
+  the guides teach opens there (`opensHand`) and folds the rest. How often it
+  reaches for the chart rises with skill, never at 0.7 or below and always at
+  the Main Event, so it changes nothing below the Riverboat; otherwise the seat
+  opens by `OPENING` as above. This is the chart the Pip Rating grades a first
+  move against, and it is why the top of the ladder now enters more pots than
+  the middle (the Main Event opens 13% under the gun and 40% on the button):
+  the rungs above the Riverboat are no longer the nits `OPENING` makes them.
+  `tests/ai.test.ts` still measures the profiles with no switches, so its
+  "tighter rung by rung" holds for `OPENING`, not for what those tables play.
 - `ai/pushFold.ts` — **short stacks play the solved chart.** First in at 15bb or
   less, or facing one short shove with everyone else folded, a seat plays the
   Nash shove/call ranges the shove-or-fold drills already solve
@@ -234,7 +246,9 @@ equity + pot odds + a personality.
   so against a player who re-raises half their hands it 4-bets wider.
 - **Which AI sits at a table** (`ai/tableAi.ts`): a table whose skill is
   `RANGED_AI_FROM_SKILL` (`config/aiGates.ts`, the one place the line is drawn)
-  or more plays `RANGED_AI`, the `wpf3` switches; every softer table plays with
+  or more plays `RANGED_AI`, the `wpf6` switches (`wpf3`; since 2026-12-07 `sureValue`:
+  a hand well ahead is bet nearly every time, `SURE_VALUE` in config/aiGates; since
+  2026-12-21 `chartOpens`, above; and since 2026-12-22 `riverReads`, below); every softer table plays with
   none, decision for decision as before. The Daily keeps no switches at every
   tier, whatever its skill, so its seeded replay stands. `tableAi` is applied
   where the tables' players decide, the game store and a multiplayer room's
@@ -243,6 +257,19 @@ equity + pot odds + a personality.
   table plays exactly as before. Lessons, drills, the coach and the odds quote
   never call `decideAction` and are untouched. `tests/tableAi.test.ts` pins both
   sides of the line without naming its value.
+- **A river bet is read more sharply** (`riverReads`, `RangeReads` in
+  `ai/weightedRange.ts`). Every holding keeps a small floor of weight, and after
+  a line of bets the thousand on it added up to junk the reader thought it beat:
+  at the Main Event a hand read as beating a river bet 45% of the time beat it
+  23%. The floor drops for a river bet and more of it is read as a bluff, so the
+  calls are made with better hands. The floor alone won more against the tables'
+  own AI and was dropped: a pot-sized river bluff earned 9 big blinds against it,
+  up from 3. It fades out against a player seen betting a lot.
+- **`pnpm replay-grade`** plays every choice at a decision to the end against the
+  table's own AI, to find what a player gives away, bluffs and later streets
+  included. It found the river leak above. Over 2,250 hands its advice won what
+  it said it would on the opponents' real cards (92 against 96 bb/100), but at
+  450 hands a player it cannot rank players, so it is not a rating.
 - Difficulty scales per venue via the profile (see `config/venues.ts`).
 
 ## Variants

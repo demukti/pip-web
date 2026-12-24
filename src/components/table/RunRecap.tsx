@@ -21,16 +21,21 @@
  *   Since 2026-11-18 (cmo#252) it also says what the report holds back —
  *   the other findings and what the priced decisions cost — and its button
  *   is the card's main one.
+ *   A member is shown the same finding (2026-12-20) with a button to their
+ *   report and nothing about buying: until then the line went away the day
+ *   somebody joined, along with the only prompt to go and read it.
  *   This card is the one place in the game loop allowed to mention the
  *   membership: the run is over and no hand is live
  *   (`tests/membershipSurfaces.test.ts`).
  */
 
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { ChevronRight } from 'lucide-react'
 import type { Recap } from '@/lib/recap'
 import { deepRead } from '@/lib/deepCoach'
+import { LastSessionOffer } from '@/components/review/ReviewOffer'
+import { Pop, TallyCount, useEntrance } from '@/components/review/Tally'
 import { heldBack, reportTeaser } from '@/lib/review/teaser'
 import { FREE_REPORT_COPY, freeReportState } from '@/lib/membership/freeReport'
 import { dailyDateKey } from '@/lib/daily'
@@ -38,6 +43,7 @@ import { cn } from '@/lib/utils'
 import { bandFor, isProvisional } from '@/lib/rating'
 import { AccountOffer } from '@/components/settings/AccountOffer'
 import { membershipFor } from '@/config/membership'
+import { track } from '@/lib/analytics'
 import { useGame } from '@/store/game'
 import { useProfile } from '@/store/profile'
 
@@ -45,9 +51,16 @@ export function RunRecap({
   recap,
   member,
   accountOffer = true,
+  onReview,
 }: {
   recap: Recap
   member: boolean
+  /**
+   * Open the game review. Set at every table the review covers, for everybody
+   * (2026-12-21): the card then shows the count of good moves, mistakes and
+   * blunders the review opens on, and the button to it.
+   */
+  onReview?: () => void
   /** Off at the Welcome Table, whose next screen is the account. */
   accountOffer?: boolean
 }) {
@@ -64,6 +77,11 @@ export function RunRecap({
         ))}
       </div>
       {recap.rating && <RatingLine from={recap.rating.from} to={recap.rating.to} />}
+      {onReview && (
+        <div className="mt-4 border-t border-white/10 pt-4">
+          <LastSessionOffer onReview={onReview} />
+        </div>
+      )}
       {recap.lines.length > 0 && (
         <div className="mt-4 flex flex-col gap-2 border-t border-white/10 pt-4">
           {recap.lines.map((line) => (
@@ -74,6 +92,7 @@ export function RunRecap({
         </div>
       )}
       {!member && <ReportLine />}
+      {member && <MemberReportLine />}
       {accountOffer && <AccountOffer variant="overlay" />}
     </div>
   )
@@ -82,9 +101,14 @@ export function RunRecap({
 /** What the run did to your Pip Rating: the number now, and the move. */
 function RatingLine({ from, to }: { from: number; to: number }) {
   const move = to - from
+  const box = useRef<HTMLDivElement>(null)
+  const entrance = useEntrance(box)
   const provisional = useProfile((s) => isProvisional(s.rating.core.decisions))
   return (
-    <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/10 pt-4">
+    <div
+      ref={box}
+      className="mt-4 flex items-center justify-between gap-3 border-t border-white/10 pt-4"
+    >
       <div className="text-left">
         <div className="text-2xs uppercase tracking-wider text-white/40">Pip Rating</div>
         <div className="mt-0.5 text-xs text-white/60">
@@ -92,17 +116,75 @@ function RatingLine({ from, to }: { from: number; to: number }) {
         </div>
       </div>
       <div className="flex items-baseline gap-2 tabular-nums">
-        <span className="text-xl font-semibold text-white">{to.toLocaleString('en-GB')}</span>
+        <TallyCount
+          value={to}
+          from={from}
+          entrance={entrance}
+          delay={0.3}
+          className="text-xl font-semibold text-white"
+        />
         {move !== 0 && (
-          <span
+          <Pop
+            entrance={entrance}
+            delay={0.9}
             className={cn('text-sm font-semibold', move > 0 ? 'text-emerald-400' : 'text-suit-red')}
           >
             {move > 0 ? '▲' : '▼'}
             {Math.abs(move)}
-          </span>
+          </Pop>
         )}
       </div>
     </div>
+  )
+}
+
+/** The player's report as it stands, from their own hands. */
+function useRead() {
+  const tendencies = useProfile((s) => s.tendencies)
+  const stats = useProfile((s) => s.stats)
+  const venueRecords = useProfile((s) => s.venueRecords)
+  const rollHistory = useProfile((s) => s.rollHistory)
+  const reviewStats = useProfile((s) => s.reviewStats)
+  return useMemo(
+    () => deepRead({ tendencies, stats, venueRecords, rollHistory, reviewStats }),
+    [tendencies, stats, venueRecords, rollHistory, reviewStats],
+  )
+}
+
+/**
+ * A member's line: the same top finding, and a button to the report they
+ * already have. Absent while the report has nothing to say.
+ */
+function MemberReportLine() {
+  const router = useRouter()
+  const read = useRead()
+  const teaser = reportTeaser(read)
+  if (!teaser) return null
+
+  // One row that opens the report, not a button of its own: the card under it
+  // already has the run's buttons, and a second filled one inside the recap
+  // made the end of a run a wall of things to press (Will, 2026-12-20).
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        track('member-report-line-tapped')
+        useGame.getState().leave()
+        router.push('/game/report')
+      }}
+      className="group mt-4 flex w-full items-center gap-3 border-t border-white/10 pt-4 text-left"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-2xs uppercase tracking-wider text-white/40">
+          From your report
+        </span>
+        <span className="mt-1 block text-sm font-medium text-white">{teaser.title}</span>
+        <span className="mt-0.5 block text-xs text-white/60">
+          Counted over {teaser.sample.toLocaleString('en-GB')} {teaser.unit}.
+        </span>
+      </span>
+      <ChevronRight className="size-5 shrink-0 text-white/50 transition group-hover:translate-x-0.5 group-hover:text-white" />
+    </button>
   )
 }
 
@@ -117,16 +199,10 @@ function RatingLine({ from, to }: { from: number; to: number }) {
  */
 function ReportLine() {
   const router = useRouter()
-  const tendencies = useProfile((s) => s.tendencies)
-  const stats = useProfile((s) => s.stats)
-  const venueRecords = useProfile((s) => s.venueRecords)
-  const rollHistory = useProfile((s) => s.rollHistory)
-  const reviewStats = useProfile((s) => s.reviewStats)
+  const read = useRead()
   const record = useProfile((s) => s.freeReport)
-  const { teaser, free } = useMemo(() => {
-    const read = deepRead({ tendencies, stats, venueRecords, rollHistory, reviewStats })
-    return { teaser: reportTeaser(read), free: freeReportState(record, dailyDateKey(), read) }
-  }, [tendencies, stats, venueRecords, rollHistory, reviewStats, record])
+  const teaser = reportTeaser(read)
+  const free = freeReportState(record, dailyDateKey(), read)
   const yours = free === 'ready' || free === 'open'
   if (!teaser && !yours) return null
 
@@ -150,12 +226,8 @@ function ReportLine() {
           useGame.getState().leave()
           router.push(yours ? '/game/report' : membershipFor('coaching'))
         }}
-        className={cn(
-          'mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl py-3 text-sm font-medium text-white transition active:scale-[0.98]',
-          yours
-            ? 'bg-white/15 ring-1 ring-white/25 ring-inset hover:bg-white/20'
-            : 'bg-primary font-semibold text-primary-foreground hover:bg-primary/90',
-        )}
+        // Quiet: the card's one filled button is the game review (2026-12-21).
+        className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-white/15 py-3 text-sm font-medium text-white ring-1 ring-white/25 transition ring-inset hover:bg-white/20 active:scale-[0.98]"
       >
         {free === 'ready'
           ? FREE_REPORT_COPY.ready

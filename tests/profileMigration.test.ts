@@ -361,9 +361,11 @@ test('v36: stats saved before the reads were split keep their counts and gain th
       tendencies: { ...old },
       castRecords: { doris: { stats: { ...old }, kos: 2 } },
     },
-    32,
+    35,
   )
   const added = {
+    preHands: 0,
+    preRaiseHands: 0,
     postActions: 0,
     postBets: 0,
     postBetsFaced: 0,
@@ -395,7 +397,8 @@ test('v36: a save from the fork, whose v33 was the reads, keeps its counts and g
     { created: true, name: 'Player', avatar: null, roll: 800, tendencies: { ...stats } },
     33,
   ) as unknown as Record<string, unknown>
-  t.deepEqual(p.tendencies, stats)
+  // v40's raises before the flop start at zero, as for everybody.
+  t.deepEqual(p.tendencies, { ...stats, preHands: 0, preRaiseHands: 0 })
   t.is(p.savingFor, null)
   t.is(p.flair, null)
   t.deepEqual(p.loans, {})

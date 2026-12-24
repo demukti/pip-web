@@ -28,9 +28,9 @@ and dates aren't listed on purpose. If something here matters to you,
 - **Short Deck, Omaha Hi-Lo, Five-Card Draw and blackjack** — the other games at the side tables
 - **Lessons with Webb** — five levels of interactive lessons on the real felt, each with a
   practice pack; Level 1 free
-- **Build your own table** — seats, stakes, depth, speed, bounty and who sits down. Invite
-  the high rollers to a cheap table and they bring their own game with them; the prize is
-  the same, and nobody you invite can build you an easier one
+- **Play Bots** — forty opponents from beginner to advanced, each showing the rating they play
+  at. Pick one or fill a table, for chips or for nothing; members also set the stacks, the
+  blinds and the bounties
 - **Deep Stack** — three times the chips and a slow clock, at five prices, with three
   regulars you only meet there
 - **Bigger tables** — six, seven or eight seats from The Riverboat up, and a choice of how
@@ -45,7 +45,8 @@ and dates aren't listed on purpose. If something here matters to you,
   for every account, with the games you have played on it
 - **The Pip Rating** — a public rating of how close your decisions are to the best play,
   with a leaderboard. It moves hand by hand at the table, and multiplayer hands count
-- **Session review** — the hands of a sitting played back, single player or multiplayer
+- **Game review** — a game played back move by move, single player or multiplayer, with
+  each of your moves rated on the cards you could see and the best move named on a mistake
 - **A report on your own play** — leaks and strengths drawn from every hand you have
   played, each one showing the sample it came from
 - **Watching a tournament out after you bust**, with every hand face up
@@ -100,9 +101,11 @@ not Hold'em (Pot-Limit Omaha, Short Deck, Omaha Hi-Lo, Five-Card Draw, blackjack
 "Which five play?", "Count your outs", "Pot odds" and "Who gets there?" plus the play-it-out
 mode; the practice packs "Calling the river", "Open or fold", "Bet or check" and "Shove or
 fold"; the interactive lessons with
-Webb from Level 2 up; Deep Stack at five prices, with three regulars of its own; build-your-own-table;
+Webb from Level 2 up; Deep Stack at five prices, with three regulars of its own; most of
+the forty opponents at Play Bots (six are free, some at every level) and its table settings;
 a report that reads your play across every hand you have ever played; watching a
-tournament out after you bust; the session review; the breakdown of your Pip Rating (the
+tournament out after you bust; the game review past one a day (one full review a day
+and the summary of every game are free); the breakdown of your Pip Rating (the
 number and the leaderboard are free); building your avatar feature by feature; the members'
 shelf in the Chip Shop; double daily rewards; the quick
 games (Poker Solitaire, Ten Hands and Mystery Card), with one free round of each a day for everybody; and
@@ -123,18 +126,16 @@ against each other. The full list, including which parts are real, is at
 [/membership](https://playpip.io/membership) — that page is generated from the same data
 this paragraph is written from, and a test stops it advertising anything unbuilt.
 
-**Member rooms count toward your rank, and you should know that without having to work it
-out.** Rank comes from the highest Roll you have ever reached, so a member with more tables
-to win at reaches a rank sooner. We thought hard about whether that makes "no pay-to-win"
-false and decided it does not: pay-to-win means buying an advantage over another player, and
-the Roll has no leaderboard and nobody to overtake. There is no contest to buy your way to
-the front of (the one public leaderboard, the Pip Rating, measures how well you decide, which
-nothing you can buy changes: [docs/rating.md](docs/rating.md)), and if somebody wants to farm chips all evening, that is their
-evening. **The promise that holds absolutely, in every case, is that nothing you can buy
+**Nothing you buy raises your rank.** Your rank is your Pip Rating's band, which measures how
+well you decide ([docs/rating.md](docs/rating.md)). Until 23 December 2026 it came from the
+highest Roll you had ever reached, so a member with more tables to win at could reach a rank
+sooner, and this section explained why we did not think that was pay-to-win. Now there is
+nothing to explain. Winning at a member room still pays onto your Roll, the Roll has no
+leaderboard, and if somebody wants to farm chips all evening, that is their evening. **The promise that holds absolutely, in every case, is that nothing you can buy
 changes a hand** — not the cards, the odds, what you are shown, or a rebuy.
 
 **We made that argument again when multiplayer shipped** (2026-10-11), because now there is
-somebody to play against. Nobody at a table can see anybody else's Roll or rank, everyone sits
+somebody to play against. Nobody at a table can see anybody else's Roll, everyone sits
 with the same stack and the same clock, and the membership changes nothing once the cards are
 dealt.
 

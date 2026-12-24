@@ -21,8 +21,9 @@ you finish it, the end-of-run card, the two drills a beginner starts on — *Wha
 got?* and *Which hand wins?* — every written guide, the odds calculator, and sync.
 
 Behind the check: **every side table**, every game that is not Hold'em (Pot-Limit Omaha,
-Short Deck, Omaha Hi-Lo, Five-Card Draw and blackjack), build-your-own-table, eight more
-drill kinds (including the practice packs *Open or fold*, *Calling the river*, *Bet or check* and *Shove or fold*) plus the play-it-out mode, the across-sessions play report, the session review,
+Short Deck, Omaha Hi-Lo and blackjack; Five-Card Draw was one until it went free on
+2026-12-20), most of the roster at Play Bots and its table settings (below), eight more
+drill kinds (including the practice packs *Open or fold*, *Calling the river*, *Bet or check* and *Shove or fold*) plus the play-it-out mode, the across-sessions play report, the game review past one a day,
 spectating after you bust, **building your avatar feature by feature** (below), **Lessons with Webb** from Level 2 up (interactive lessons on the felt — see below), the members' shelf, and **multiplayer**: opening a private room for friends (camera and mic included) and quick match. Joining a member's room with a code needs only a free account (see below and [multiplayer.md](./multiplayer.md)).
 
 **The free half of the drills is where a beginner learns to read a hand, and the paid half
@@ -39,11 +40,10 @@ of the seven play, how many cards win it, what the pot is charging — is the me
    `tests/sitDown.test.ts` fails the build if one does.
 2. **Nothing you can buy changes a hand** — not the cards, the odds, what you are shown, or
    a rebuy. This one holds with no asterisk, in every case.
-3. **It is not pay-to-win**, which means buying an advantage over another player. There
-   is no leaderboard and nobody to overtake. Member rooms *are* ranked and a member does
-   reach a rank sooner for having more tables to win at — that is pace through
-   single-player content. **Made again for multiplayer (2026-10-11):** nobody at a table
-   can see anybody else's Roll or rank, so a member's rank is still private pace;
+3. **It is not pay-to-win**, which means buying an advantage over another player. The
+   Roll has no leaderboard and nobody to overtake, and a player's rank is their Pip Rating's
+   band (2026-12-23), which more tables or chips cannot raise. **Made again for multiplayer (2026-10-11):** nobody at a table
+   can see anybody else's Roll;
    everyone at a table sits with the same stack, sees the same things and has the same
    clock; and the membership changes nothing once the cards are dealt. A private room's
    host is the member only in that they could open it, and quick match is members against
@@ -60,29 +60,25 @@ of the seven play, how many cards win it, what the pot is charging — is the me
    "no sampling" outright, and in the first week on sale eleven tabs saw `/membership` and
    none opened checkout, because nothing paid could be tried before paying.
 
-### A built table can be made harder, and only harder (2026-09-22)
+### Setting up a table never makes an easier game for the money (2026-12-23)
 
-The builder's invite list used to be flavour: you picked faces, `customVenue` dropped them
-on the floor, and nobody you chose was at the table. It now seats them — and a guest whose
-home room is dearer than the table plays **their** rung, not its (`Venue.guests` →
-`profileFor`). That is the feature: the Penthouse's regulars, at a price you can afford to
-lose.
+"Build your own table" was the member screen that asked who sits down and what shape the
+table is. Play Bots asks the first question better, so the second moved in there as **Table
+settings** and the screen went: stacks of 1x to 3x, how fast the blinds climb, and a bounty on
+each head. They are the membership's, as the builder was, at a free bot's table too.
 
-It is not a difficulty dial, because a dial turns both ways and this does not:
+It is not a difficulty dial:
 
-- **The prize is `buyIn × seats` whatever you build**, so a table full of players better
-  than its price pays exactly the same for a worse game. The failure the old rule guarded
-  against — the Garage's opponents at the Main Event's price — runs the other way, and
-  remains impossible: `profileFor` takes the *harder* of the two profiles and cannot return
-  the softer one.
-- **Nothing you can buy still changes a hand** (rule 2). Who sits down is not the cards, the
-  odds, or what you are shown — and choosing to play better opponents is the one purchase
-  that cannot be an advantage.
-- **Invite nobody and it is exactly its rung**, to the object. Drafted seats never bring
-  anything; only a name does.
+- **The weakest bot picked caps the buy-in** (`stakesFor`), so soft players cannot be played
+  for a dear prize. Better players at a cheap price are always allowed.
+- **The prize and the bounties together are the buy-ins, never more** (`botPrize`). Deeper
+  stacks cash out at the rate they were bought.
+- **No setting touches how a bot plays**, and nothing you can buy changes a hand (rule 2).
 
-`tests/customTable.test.ts` checks every rung against every invitable character in both
-directions, and that a guest's profile is a shipped rung's rather than two averaged.
+`tests/bots.test.ts` checks every setting at every price. What did not come over: inviting a
+soft regular to a dear table, where they played its standard rather than their own, and leaving
+chairs to be drawn for. A bot is rated on one game and plays it everywhere.
+`config/customTable.ts` stays so that a table left open before the change can be finished.
 
 ### Rule 1 was rewritten on 2026-09-20, and here is the honest account of it
 
@@ -148,7 +144,7 @@ host.
 ## One free member game a day (2026-10-07)
 
 A non-member gets **one member game per UTC day**: a seat at any one poker table on the side
-tables shelf (Omaha, Short Deck, Hi-Lo, Draw, and the twists). Blackjack and the table builder
+tables shelf (Omaha, Short Deck, Hi-Lo, Draw, and the twists). Blackjack and Play Bots
 are left out: neither is one game you sit down to and finish. **Lessons are left out too**
 (Will, 2026-10-07): eight lessons at one a day is the whole course given away in a week. The sentence the page, README and roadmap say is `DAILY_FREE_GAME`
 (`config/membership.ts`).
@@ -167,6 +163,23 @@ are left out: neither is one game you sit down to and finish. **Lessons are left
 - **What the cards say.** While unspent, the side-tables card reads *Free today* and opens
   like a member's, and the dialog says it is today's one. Once spent, the normal lock, with *Your free
   game today is used. Join for every table.* Copy lives in `TASTE_COPY`.
+
+## Play Bots: six free, the rest with the membership (2026-12-23)
+
+`/game/bots` lists forty-five opponents by rating, and you pick who sits down. **Six are free for
+everybody: three beginners, two intermediate, one advanced** (`free` in `config/bots.ts`).
+The shape is chess.com's, which gives some of its bots away across the levels and locks the
+rest: a free player can find a fair game wherever they are, most of the free ones are where
+new players start, and the locked faces are in plain sight beside them.
+
+- **It took nothing away.** The tile replaced the standing challenger's on Home. The
+  challenger is at the top of the page it opens, still free, still paying 2.5x and still the
+  one way to earn a scalp, and `nextUp` still leads Home with it when it is the best offer.
+- **A locked bot is not sold on its own**, and is not one of the free member games a day:
+  there is a free bot at every level every day. The tap goes to `/membership?for=bots`.
+- **One locked bot makes it a member's table** (`membersOnly` on `botsVenue`), asked by
+  `refuseSitDown` on the way in like any other. A game under way finishes whatever happens.
+- **A free bot stays free** (rule 1).
 
 ## Quick games (2026-11-04)
 
@@ -207,6 +220,15 @@ names each game. That entry is `shipped` exactly while the registry has a game i
 | `quick-<id>-finished` | a round of it reached its end card |
 | `limit-card-seen-round` / `limit-card-tapped-round` | a quick game's free round today is used: the card shown / its button tapped |
 
+## One free review a day (2026-12-21)
+
+The session review was the membership's from the day it shipped. Since this date the review's
+summary is free for every game and going through a game move by move is free once a UTC day;
+members review every game. The end-of-run card shows everybody the count of good moves,
+mistakes and blunders and a *Game review* button. Rules, record and events:
+[review.md](./review.md#one-free-review-a-day). Why: 340 views of `/membership` to 13 December
+and 6 presses of Join, and nobody without the membership had ever seen a review.
+
 ## One free report (2026-11-02)
 
 Every player who is not a member gets **their own full report once** (Will, 2026-11-02). It
@@ -234,7 +256,7 @@ free member table's shape applied to the report: one whole thing, never a slice.
 In the week to 1 November `/membership` had 28 tabs, 2 scrolled to Join and none pressed it;
 the welcome flow's membership step was seen 69 times and tapped through twice. So:
 
-- **`/membership`** is now the headline with the plans and Join beside it, then what was
+- **`/membership`** (until 2026-12-23, see below) was the headline with the plans and Join beside it, then what was
   tapped (`TappedFor`), then two pillars (`MEMBERSHIP_PILLARS`: "Get better" and "Play with
   friends, no limits"), every other feature as one compact list, free against member row by
   row (`lib/membership/compare.ts`, counted from the configs), and the questions. Each feature
@@ -242,6 +264,97 @@ the welcome flow's membership step was seen 69 times and tapped through twice. S
 - **The welcome step** is two cards of equal size: the membership with its price and three
   lines (`MEMBER_LINES`, the report first), and Free with what stays free. Free starts picked,
   as before; nothing is hidden behind either.
+
+## The page shows rather than tells (2026-12-23)
+
+On a phone the page was ten screens and about a thousand words, and the plans came before
+anything they buy. It is now, in order: the headline over **one marked hand** with Join and the
+price under it (or what was tapped, `TappedFor`); four pictures of getting better; a row of the
+games, bots and things to wear (`MEMBERSHIP_SHOWCASE`), swiped on a phone; friends; the plans;
+six comparison rows (`lead` in `compare.ts`) with the rest folded; the questions. From `lg` up
+the plans sit beside the headline as before.
+
+- **The words are each feature's `line`**, in `config/membership.ts`. Its `blurb`, the full
+  account, is in one fold ("Everything included, in full") and in the answer to a tap.
+- **The pictures are the product's own output** (`lib/membership/pageSamples.ts`): the review
+  marks the hand, the report reads the counts, the drill deals the spot, the lesson's words are
+  the lesson's. The page works them out when it is built, so none of that code reaches the
+  browser through them. `tests/membershipSamples.test.ts` holds each to its story.
+- **A tap on a lock replaces the headline** (`TappedFor`). It was a box under it: the whole blurb
+  and then lists, a screen down a phone. Now the tapped thing's own name, one line, a picture of
+  it and Join are the top of the page, and the blurb and lists are folded ("The details"). Every
+  shipped feature has a picture, and `tests/membershipSamples.test.ts` fails without one. Each
+  loads on its own, so nobody else's page carries it.
+- **Join comes along on a phone** (`JoinBar`), because the plans moved down and in the week to 1
+  November almost nobody scrolled to them. It is a slim bar while neither the hero's Join nor the
+  plans are on screen. It is `sticky` in `<main>`, so it never covers the footer, and members and
+  builds with nothing to sell never see it.
+
+⚠️ `membership-join-seen` counts the till coming into view, and from this date that is further
+down a phone. Compare it across the change with the two events below in mind.
+
+| Event | Sent when |
+|---|---|
+| `membership-hero-join-tapped` | Join under the hero's hand was tapped (phones and tablets) |
+| `membership-bar-join-tapped` | Join on the bar was tapped |
+
+## Five-Card Draw is free (2026-12-20)
+
+The Parlour came with the membership until this date. It is free for everybody now, at every
+stake, and by ROADMAP rule 1 it stays free. What changed:
+
+- `DRAW_TABLES` and the `draw` family in `SIDE_SHELF` lost `membersOnly`, and the `draw` entry
+  left `MEMBERSHIP_FEATURES`, so nothing sells it and no padlock points at it.
+- A third room, `draw-200`, at a stake a new player's Roll covers (`STARTING_ROLL`). Without it
+  "free" meant a table nobody arriving from a search could sit at.
+- `/five-card-draw`: the game's own page, with the hand that used to sit under a tap on its
+  padlock (`DrawHand`, was `TappedDraw`), the rules, and the questions the searches ask. It is
+  in the sitemap, the footer, `gen-llms` and the Pages Functions.
+
+**Why this one.** It is the only game besides Hold'em that search already found Pip for: 215
+impressions on draw queries and 391 on the blog post about it in the period to mid-December,
+with no clicks, landing on a game that could not be played without paying. The four paying
+members had sat at a paid variant twice between them. Omaha, Short Deck and Hi-Lo had no
+search demand in the same data and stay with the membership; freeing is permanent, so the
+next one waits for evidence from this one.
+
+`tests/sitDown.test.ts` names `draw` as the one free family, so a second going free is a
+decision somebody wrote down.
+
+## The welcome after paying (2026-12-20)
+
+`/membership/welcome` (`MemberWelcome`) is where a new member lands: from Stripe on the web, and
+since 2026-12-20 from the store's sheet in the app too (`StoreJoin` pushes to it once the row is
+there; a restore does not). Once the membership row has arrived it lists **where to start**
+(`lib/membership/startList`): the report, the last session's review, the side tables, the drills,
+the lessons and multiplayer, each one tap away. Each row is tied to a feature id and shows only
+where that feature is sellable, and the one the buyer tapped on the way in (`?for=`) is moved to
+the top. Before this it was one button to the lobby, plus one to the tapped feature if there was
+one. Tapping a row sends `member-welcome-row-tapped`.
+
+## Why people join, and why they leave (2026-12-20)
+
+Three columns on `memberships`, written by `stripe-webhook` like the rest of the row
+(`20261220120000_membership_reasons.sql`):
+
+| Column | What it holds |
+|---|---|
+| `joined_for` | the feature id the buyer tapped on the way to checkout (`?for=`), carried in the checkout's metadata as `for`. Null when they came by no locked feature. |
+| `cancel_reason` | Stripe's cancellation feedback: `too_expensive`, `missing_features`, `switched_service`, `unused`, `other` and the rest of its fixed list. |
+| `cancel_comment` | what they typed on the cancel page, if anything. |
+
+The cancel page asks why **once, on Stripe's page, and it can be skipped**. Until this date
+`HOW_TO_CANCEL` and `/terms` promised "we do not ask you why"; Will changed the promise, and
+both now say what happens. Nothing on Pip's own screens asks, and nothing is asked twice.
+
+A membership bought in the App Store has none of the three: Apple tells nobody why a
+subscription was cancelled, and the app's checkout carries no `for`. Memberships that started
+before this date have no `joined_for` either. To read them:
+
+```sql
+select joined_for, cancel_reason, cancel_comment, status, cancel_at_period_end
+from public.memberships where source = 'stripe' and stripe_customer_id is not null;
+```
 
 ## The plans sheet in the welcome flow (2026-11-04)
 
@@ -443,7 +556,10 @@ leak (`lib/review/teaser.ts` over `deepRead`), never written for the card, and a
 report has nothing to say. The test names `RunRecap.tsx` as the only file allowed, and checks
 it still takes `member` from the table rather than asking. Since 2026-11-02 the link is a button,
 and while the player's one free report is ready or open it reads *Your report is ready* and goes
-to `/game/report` instead (see "One free report").
+to `/game/report` instead (see "One free report"). Since 2026-12-20 a member is shown the same
+finding as one row that opens `/game/report` (a button until the end screen was tidied on
+2026-12-20), and nothing about buying
+(`member-report-line-tapped`).
 
 ## Building your own face
 
@@ -524,7 +640,7 @@ Worth listing, because each was considered:
 | `tests/freeReport.test.ts` | The free report offered before the report has anything to say; a second one; a sync handing it back |
 | `tests/reportTeaser.test.ts` | The end-of-run line saying something the report does not, or naming the wrong unit |
 | `tests/sitDown.test.ts` | A free table moving behind the membership; a member room paying better than a free one |
-| `tests/customTable.test.ts` | A built table being easier than the ladder at the same price; an invited guest not turning up |
+| `tests/bots.test.ts` | A table at Play Bots paying out more than was paid in; a setting changing how a bot plays; a level with nobody free in it |
 | `tests/spectate.test.ts` | The spectator view answering while a hand is live; watching it out writing anything to the player's record |
 | `tests/challenge.test.ts` | Member content enlarging a free player's denominator |
 | `tests/roadmapDrills.test.ts` | The public roadmap going stale about which drills are paid, or dropping the daily free game |
@@ -592,6 +708,19 @@ the first hand, nothing for members, nothing once it is open or used. It links t
 | `free-report-progress-tapped` | it was tapped |
 
 Tapped over seen is the card's own rate; `checkout-opened` in the same tabs is what it led to.
+
+**The member card (2026-12-20).** In the same place, a member sees `MemberCard` (in
+`components/menu`; the rules are in `lib/membership/memberCard`): their report's top finding,
+or the hands still to go before it opens, linking to `/game/report`; and the last finished
+session kept on the device, with its hands and the decisions the review marks wrong, linking to
+the review. Before it a member's lobby said nothing about the membership and the report had no
+way in from Home. It sells nothing and links to nothing about buying.
+
+| Event | Sent when |
+|---|---|
+| `member-card-seen` | the member card was shown on the lobby |
+| `member-card-report-tapped` / `member-card-review-tapped` | its report row / its review row was tapped |
+| `member-report-line-tapped` | a member tapped their report's line on the end-of-run card |
 
 **The Android install row (2026-11-04).** Not a sale, but the same funnel's first step: a
 player who comes back. On Android Chrome, from the second visit, a slim row at the top of the

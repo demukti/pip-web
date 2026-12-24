@@ -15,11 +15,15 @@
 // - **Friends:** each one goes as it comes. A live challenge or invite that
 //   lands in your quiet hours is dropped (the table is gone by morning); the
 //   rest wait them out.
+// - **Somebody joining a table you opened** while you are not at it (Will,
+//   2026-12-23). Under the Friends switch, once per person per table, and a
+//   live table's goes even in your quiet hours (Will, 2026-12-23): you opened
+//   it within the last two hours and are waiting. A slow game's waits.
 // - **Open tables** (Will, 2026-11-23): somebody opened a table to anyone.
 //   A friend's comes under the Friends switch, at most one an hour; anybody
 //   else's only with Open tables switched on, at most one every three hours.
 //   Dropped in your quiet hours: an open table fills or goes.
-// - Every one of them waits out your quiet hours, like a slow game's.
+// - Everything else waits out your quiet hours, like a slow game's.
 
 import { daysBetween, streakAtRisk, type PlayStreak } from '@/lib/streak'
 import { venueById } from '@/config/venues'
@@ -131,12 +135,14 @@ export function ratingPushAllowed(lastAt: number | null, now: number): boolean {
 }
 
 /** A friend push: what it says, where it opens, and whether it is about a live table. */
-interface SocialPush {
+export interface SocialPush {
   copy: PushCopy
   url: string
   tag: string
   /** A live table: worth nothing once it has gone, so never held for later. */
   live: boolean
+  /** Sent in the quiet hours too: they are waiting for it. */
+  always?: boolean
 }
 
 /**
@@ -185,6 +191,42 @@ export function socialPush(payload: unknown): SocialPush | null {
     }
   }
   return null
+}
+
+/** Somebody sat down at a table whose host is away from it, as the room tells the host's index. */
+export interface JoinNews {
+  code: string
+  name: string
+  slow: boolean
+  seated: number
+  maxSeats: number
+  /** They took a slow game's last chair, which deals it. */
+  dealt: boolean
+}
+
+/** A `nudge/joined` body as a push to the host. Null unless every field it needs is right. */
+export function joinedPush(v: unknown): SocialPush | null {
+  if (typeof v !== 'object' || v === null) return null
+  const p = v as Record<string, unknown>
+  const code = typeof p.code === 'string' ? normaliseRoomCode(p.code) : null
+  const { name, seated, maxSeats } = p
+  if (!code || typeof name !== 'string' || name.length === 0 || name.length > 24) return null
+  if (!Number.isSafeInteger(seated) || !Number.isSafeInteger(maxSeats)) return null
+  const slow = p.slow === true
+  return {
+    copy: {
+      title: `${name} joined your ${slow ? 'slow game' : 'table'}`,
+      body:
+        p.dealt === true
+          ? 'Every seat is taken, so the game has started.'
+          : `${seated} of ${maxSeats} seated. Deal when you’re ready.`,
+    },
+    url: `/game/room?code=${code}`,
+    // One each: a browser swaps a notification for one with the same tag in silence.
+    tag: `joined-${code}-${seated}`,
+    live: !slow,
+    always: !slow,
+  }
 }
 
 /** At most one push about a friend's open table in this long. */

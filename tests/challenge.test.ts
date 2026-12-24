@@ -91,7 +91,7 @@ test('every band has a pool to draw from', (t) => {
   for (const band of BANDS) t.true(challengeable(band).length >= 5)
 })
 
-test('the collection is 35, not the whole cast of 43', (t) => {
+test('the collection is 31, not the whole cast of 53', (t) => {
   // Seven characters are pinned to a venue. The scalp shelf has to be sized to
   // what is actually winnable or it can never be completed.
   //
@@ -113,13 +113,18 @@ test('the collection is 35, not the whole cast of 43', (t) => {
   //
   // Maud, the streak's regular, is the eighth pin (2026-10-25): 30, still 22.
   //
-  // Thirteen more regulars at the high tables (2026-12-06) moved both: 43 and 35.
-  // They are free, unpinned and challengeable like every other regular, so the
-  // shelf grows with them, which the awards already allow for (lib/awards: the
-  // top rung is the collection's size, never a literal).
+  // Four more regulars at the high tables, each with a style (2026-12-07),
+  // moved both: 34 and 26. They are unpinned and challengeable like every other
+  // regular, so the shelf grows with them, which the awards already allow for
+  // (lib/awards: the top rung is the collection's size, never a literal).
+  //
+  // Fourteen faces who sit only at Play Bots (2026-12-23), pinned: 48, still 26.
+  //
+  // Five more regulars at the high tables, kept by the fork when it took the
+  // above from upstream (2026-12-24), moved both: 53 and 31.
   const collectible = new Set(BANDS.flatMap((b) => challengeable(b).map((ch) => ch.id)))
-  t.is(CAST.length, 43)
-  t.is(collectible.size, 35)
+  t.is(CAST.length, 53)
+  t.is(collectible.size, 31)
 })
 
 // --- the band --------------------------------------------------------------

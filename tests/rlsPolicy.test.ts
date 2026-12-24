@@ -165,9 +165,61 @@ const DEFINERS_WITH_ARGUMENTS: Record<string, string> = {
   games_visible: 'helper, revoked from every client role',
   save_game: 'writes only the caller’s own games, solo kinds only',
   record_room_hands: 'the room server’s, granted to the service role alone',
+  // Who is due the account welcome (20261220180000_account_welcome.sql). Its
+  // arguments are a time window, not a player, and no client role may call it.
+  account_welcomes_due: 'the email sender’s, granted to the service role alone',
   player_games: 'reads a player’s games only where they show them, null across a block',
   get_game: 'reads one game only where its owner shows them, null across a block',
+  admin_metrics: 'takes a number of days; returns totals, and only to a caller with the team badge',
+  // The Players tab (20261216120000_admin_moderation.sql, docs/admin.md). These
+  // do take another player's id, and reach that player's rows: that is what
+  // they are for. Each refuses a caller without the team badge before it reads
+  // anything, and the test below holds every `admin_*` function to that.
+  admin_reports: 'reads reports, only for a caller with the team badge',
+  admin_find_players: 'looks accounts up, only for a caller with the team badge',
+  admin_player: 'reads one account, only for a caller with the team badge',
+  admin_resolve_report: 'closes or reopens a report, only for a caller with the team badge',
+  admin_act: 'flags, tidies or suspends an account, only for a caller with the team badge',
+  admin_flag: 'helper, revoked from every client role',
+  // The Financials tab (20261217120000_admin_finance.sql, docs/admin.md). They
+  // reach no player's rows at all: only `finance_lines`, the team's own books.
+  admin_finance_save: 'adds or changes a finance line, only for a caller with the team badge',
+  admin_finance_delete: 'removes a finance line, only for a caller with the team badge',
 }
+
+/** Admin functions with no team check of their own, and why that is safe. */
+const ADMIN_WITHOUT_CHECK: Record<string, string> = {
+  admin_last_seen: 'helper, revoked from every client role',
+  admin_flag: 'helper, revoked from every client role',
+}
+
+test('every admin function refuses a caller who is not on the team', (t) => {
+  // Name, arguments and the body between the dollar quotes.
+  const admin = [
+    ...all.matchAll(
+      /create (?:or replace )?function public\.(admin_\w+)\s*\(([^)]*)\)[\s\S]*?\$\$([\s\S]*?)\$\$/gi,
+    ),
+  ]
+  t.true(admin.length >= 6, 'the admin functions have gone missing')
+  for (const [, name, , body] of admin) {
+    if (ADMIN_WITHOUT_CHECK[name]) {
+      t.regex(
+        all,
+        new RegExp(
+          `revoke all on function public\\.${name}\\([^)]*\\) from public, anon, authenticated`,
+          'i',
+        ),
+        `public.${name}() has no team check, so no client role may call it`,
+      )
+      continue
+    }
+    t.regex(
+      body,
+      /begin\s+if not public\.is_team\(\) then\s+raise exception 'team' using errcode = '42501';/i,
+      `public.${name}() does not start by refusing a caller without the team badge`,
+    )
+  }
+})
 
 test('a security definer function takes no arguments', (t) => {
   t.true(definers.length >= 1, 'delete_own_account() has gone missing')

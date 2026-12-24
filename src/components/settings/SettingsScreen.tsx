@@ -12,6 +12,7 @@ import { HandHistoryGroup } from '@/components/settings/HandHistorySection'
 import {
   AboutLine,
   DisplayGroup,
+  RateGroup,
   ResetButton,
   SoundGroup,
   TableGroup,
@@ -54,6 +55,7 @@ export function SettingsScreen() {
           <TableGroup />
           <AskCoachSection />
           <HandHistoryGroup />
+          <RateGroup />
         </div>
 
         <div className="mx-auto mt-4 flex max-w-sm flex-col gap-6">

@@ -5,7 +5,7 @@
 // which happened to be the game's progression and four of which were detours,
 // with nothing to tell them apart. A player opening the app had to evaluate all
 // five before they could sit anywhere, and the app never said where they were —
-// `peakRoll` drives a rank title in the AppBar and nothing else reaches the
+// `peakRoll` drove a rank title in the AppBar and nothing else reached the
 // screen (Will, 2026-09-20).
 //
 // So the lobby asks three questions here instead of listing doors:
@@ -25,7 +25,14 @@
 // The Roll every question here is answered against is the **spendable** one,
 // because every answer is a table you are about to be offered.
 
-import { KITCHEN_TABLE, RING_TABLES, VENUES, canAfford, type Venue } from '@/config/venues'
+import {
+  KITCHEN_TABLE,
+  RING_TABLES,
+  THE_INVITATIONAL,
+  VENUES,
+  canAfford,
+  type Venue,
+} from '@/config/venues'
 import type { Challenge } from '@/lib/challenge'
 import {
   challengeOnOffer,
@@ -37,7 +44,7 @@ import {
 import type { VenueRecord } from '@/store/profile'
 
 /** Which of the lobby's offers won the hero slot. */
-export type NextUpKind = 'freeroll' | 'challenge' | 'ladder'
+export type NextUpKind = 'freeroll' | 'challenge' | 'ladder' | 'invitational'
 
 /** The one table the lobby leads with. */
 export interface NextUp {
@@ -65,7 +72,9 @@ export interface NextUp {
  *    about 2.5× its buy-in, so when the next rung is the thing you are short
  *    for, sitting at one is a better route to it than replaying a rung you have
  *    already beaten.
- * 4. **The dearest rung the Roll covers**, which is where you rebuild when even
+ * 4. **The Invitational**, ahead of the challenger, once every rung is won, the
+ *    Roll covers it and it has not been won: it is the next step past the ladder.
+ * 5. **The dearest rung the Roll covers**, which is where you rebuild when even
  *    a challenge is out of reach.
  *
  * **Two things deliberately never win this slot.**
@@ -93,6 +102,14 @@ export function nextUp(p: SitDownInput, device: string): NextUp {
   const roll = rollToSitDownWith(p, device)
   const { rungs, next } = ladderProgress(p.venueRecords, roll)
   if (next?.affordable) return { kind: 'ladder', venue: next.venue, rung: next.rung }
+
+  if (
+    !next &&
+    !((p.venueRecords[THE_INVITATIONAL.id]?.won ?? 0) > 0) &&
+    canAfford(THE_INVITATIONAL, roll)
+  ) {
+    return { kind: 'invitational', venue: THE_INVITATIONAL }
+  }
 
   const challenge = challengeOnOffer(p, device)
   if (challenge) return { kind: 'challenge', venue: challenge.venue, challenge }

@@ -1,6 +1,6 @@
 {
   "name": "clean-poker",
-  "version": "1.67.1",
+  "version": "1.76.22",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.0.9",
@@ -33,6 +33,8 @@
     "coach-sim": "tsx scripts/coach-sim.ts",
     "coach-spots": "tsx scripts/coach-spots.ts",
     "rating-calibrate": "tsx scripts/rating-calibrate.ts",
+    "limp-cost": "tsx scripts/limp-cost.ts",
+    "replay-grade": "tsx scripts/replay-grade.ts",
     "play-it-out-cost": "tsx scripts/play-it-out-cost.ts",
     "shove-chart": "tsx scripts/shove-chart.ts",
     "coach-chart": "tsx scripts/coach-chart.ts",

@@ -3,12 +3,15 @@
 import { useEffect, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { Table } from '@/components/table/Table'
+import { OpenTablePrompt } from '@/components/table/OpenTablePrompt'
 import { Splash } from '@/components/Splash'
 import { useProfile } from '@/store/profile'
 import { useGame, loadTableSnapshot } from '@/store/game'
-import { THE_DAILY, dailyFor, membershipForVenue, venueById, withSeats } from '@/config/venues'
+import { seatOrAsk } from '@/store/openTable'
+import { THE_DAILY, dailyOn, membershipForVenue, venueById, withSeats } from '@/config/venues'
 import { membershipFor } from '@/config/membership'
 import { CUSTOM_VENUE_ID, customVenue, refuseCustomTable } from '@/config/customTable'
+import { BOTS_VENUE_ID, botsVenue, openBotTable, refuseBots } from '@/config/bots'
 import { refuseSitDown } from '@/lib/sitDown'
 import { deviceId } from '@/lib/sync/client'
 import { dailyDateKey } from '@/lib/daily'
@@ -37,7 +40,14 @@ export function PlayClient() {
     // in particular do not mark this venue started, or the re-run that arrives
     // with the answer will return before it can seat anybody. Every other table
     // is unaffected and still resolves on the first pass.
-    if ((venueById(venueId)?.membersOnly || venueId === CUSTOM_VENUE_ID) && !memberChecked) return
+    // Play Bots waits too: who was picked may include somebody a member's.
+    if (
+      (venueById(venueId)?.membersOnly ||
+        venueId === CUSTOM_VENUE_ID ||
+        venueId === BOTS_VENUE_ID) &&
+      !memberChecked
+    )
+      return
 
     if (started.current === venueId) return
     started.current = venueId
@@ -48,28 +58,41 @@ export function PlayClient() {
       router.replace('/welcome')
       return
     }
-    // `/play/custom` is one generated route standing in for every table a
-    // player can build, so the real venue is resolved here from the spec on
-    // their profile. The spec is client-written and re-checked on the way in:
-    // a hand-edited blob is a trip back to the builder, not a 40-seat table.
+    const saved = loadTableSnapshot()
+    const snapshot = saved?.venueId === venueId ? saved : null
+    // Play Bots is one generated route standing in for every table a player can
+    // set up, so the real venue is resolved here from who is on their profile.
+    // That is client-written and re-checked on the way in: a hand-edited blob is
+    // a trip back to the roster, not a 40-seat table.
     const venue =
       venueId === CUSTOM_VENUE_ID
-        ? profile.customTable && !refuseCustomTable(profile.customTable)
+        ? // The old table builder. Nothing new is dealt at it, but a table left
+          // open there is finished, because its buy-in was paid.
+          snapshot && profile.customTable && !refuseCustomTable(profile.customTable)
           ? customVenue(profile.customTable)
           : undefined
-        : venueId === THE_DAILY.id
-          ? // The Daily at this player's tier (config/venues `dailyFor`).
-            dailyFor(profile.peakRoll)
-          : venueById(venueId)
+        : venueId === BOTS_VENUE_ID
+          ? // Play Bots, the same way: whoever is on the profile, re-checked.
+            // A game left open is its own table, not the last picks.
+            snapshot
+            ? openBotTable(snapshot)
+            : profile.botTable && !refuseBots(profile.botTable)
+              ? botsVenue(profile.botTable)
+              : undefined
+          : venueId === THE_DAILY.id
+            ? // The Daily at this player's tier, or the tier it was started at
+              // (config/venues `dailyOn`). A run resumed after midnight is
+              // still its own day's.
+              dailyOn(snapshot?.dailyDate ?? dailyDateKey(), profile.rating.core, profile.daily)
+            : venueById(venueId)
 
     if (!venue || !profile.avatar) {
-      router.replace(venueId === CUSTOM_VENUE_ID ? '/game/custom' : '/')
+      router.replace(venueId === CUSTOM_VENUE_ID || venueId === BOTS_VENUE_ID ? '/game/bots' : '/')
       return
     }
 
     // An interrupted table (hard refresh) resumes — the buy-in was already paid.
-    const snapshot = loadTableSnapshot()
-    if (snapshot && snapshot.venueId === venueId) {
+    if (snapshot) {
       // A Rail table or a top rung resumes at the size it was sat down at,
       // which the snapshot's seats already are (a busted seat keeps its chair);
       // the venue is told so it agrees, prize included.
@@ -99,7 +122,8 @@ export function PlayClient() {
     // **Today's free member game** (lib/membership/taste) opens one member
     // table for a non-member. It is asked here, not inside `refuseSitDown`,
     // because it is spent here: a table that seated them on it has used it.
-    // The built table is not a game anybody can try once, so it is left out.
+    // The built table and the locked bots are not a game anybody can try once,
+    // so they are left out: some bots are free every day already.
     // A refresh mid-tournament never reaches this line — the snapshot above
     // resumes first — so it neither spends a second one nor turns them away.
     const today = dailyDateKey()
@@ -107,40 +131,55 @@ export function PlayClient() {
       !member &&
       Boolean(venue.membersOnly) &&
       venueId !== CUSTOM_VENUE_ID &&
+      venueId !== BOTS_VENUE_ID &&
       tasteLeft(profile.taste, today)
     const refusal = refuseSitDown(venue, profile, deviceId(), member || tasting)
     if (refusal) {
       const back =
-        refusal === 'not-your-challenge' || refusal === 'streak-locked'
+        refusal === 'not-your-challenge' || refusal === 'streak-locked' || refusal === 'not-invited'
           ? '/game'
           : refusal === 'members-only'
             ? (membershipForVenue(venue) ?? '/game/side')
-            : '/'
+            : venueId === BOTS_VENUE_ID
+              ? '/game/bots'
+              : '/'
       router.replace(back)
       return
     }
 
-    if (tasting && !profile.spendTaste(today, { kind: 'table', id: venue.id })) {
-      router.replace(membershipForVenue(venue) ?? membershipFor('side-tables'))
-      return
-    }
+    // A game open at another table is asked about before this one replaces it,
+    // and before today's free member game is spent on the seat.
+    const { avatar } = profile
+    const seat = () => {
+      if (tasting && !profile.spendTaste(today, { kind: 'table', id: venue.id })) {
+        router.replace(membershipForVenue(venue) ?? membershipFor('side-tables'))
+        return
+      }
 
-    // Membership is handed to the table here rather than read inside it: the
-    // game loop deliberately knows nothing about entitlement (see store/game).
-    // A free game is handed `member: false`: it is the table, not the rest of
-    // the membership (no review, no watching it out after you bust).
-    // A Rail room or a top rung at the size picked in its dialog (`?seats=`,
-    // config/venues `playPath`). `withSeats` ignores it anywhere else, and
-    // anything not on offer, so a hand-typed `?seats=40` or `?seats=3` at the
-    // Main Event sits down at the room's own size.
-    const seats = Number(new URLSearchParams(window.location.search).get('seats')) || null
-    useGame.getState().sitDown(withSeats(venue, seats), {
-      name: profile.name,
-      avatar: profile.avatar,
-      member,
-    })
+      // Membership is handed to the table here rather than read inside it: the
+      // game loop deliberately knows nothing about entitlement (see store/game).
+      // A free game is handed `member: false`: it is the table, not the rest of
+      // the membership (no review, no watching it out after you bust).
+      // A Rail room or a top rung at the size picked in its dialog (`?seats=`,
+      // config/venues `playPath`). `withSeats` ignores it anywhere else, and
+      // anything not on offer, so a hand-typed `?seats=40` or `?seats=3` at the
+      // Main Event sits down at the room's own size.
+      const seats = Number(new URLSearchParams(window.location.search).get('seats')) || null
+      useGame.getState().sitDown(withSeats(venue, seats), {
+        name: profile.name,
+        avatar,
+        member,
+      })
+    }
+    seatOrAsk(venueId, seat)
   }, [venueId, router, member, memberChecked])
 
-  if (activeVenue?.id !== venueId) return <Splash />
+  if (activeVenue?.id !== venueId)
+    return (
+      <>
+        <Splash />
+        <OpenTablePrompt to={venueId} onDismiss={() => router.replace('/game')} />
+      </>
+    )
   return <Table />
 }

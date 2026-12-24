@@ -45,7 +45,7 @@ export interface Player extends PlayerRow {
   relation: Relation
   friendsSince: string | null
   searchable: boolean
-  /** The painting behind them (config/backdrops), or null for the one their rank gives. */
+  /** The painting behind them (config/backdrops), or null for the one their rating band gives. */
   backdrop: string | null
   /** The flair after their name (config/flairs), or null. */
   flair: string | null
@@ -123,15 +123,20 @@ export async function readMyProfile(): Promise<MyProfile | null | undefined> {
   const { data: session } = await sb.auth.getSession()
   const me = session.session?.user.id
   if (!me) return undefined
-  const { data, error } = await sb
-    .from('player_profiles')
-    .select('handle, display_name, avatar, ring, bio, shown, searchable, show_member')
-    .eq('user_id', me)
-    .maybeSingle()
+  // The badge rows are not readable from here, so Team Pip is asked for by
+  // name: it decides whether the Admin link shows (docs/admin.md).
+  const [{ data, error }, team] = await Promise.all([
+    sb
+      .from('player_profiles')
+      .select('handle, display_name, avatar, ring, bio, shown, searchable, show_member')
+      .eq('user_id', me)
+      .maybeSingle(),
+    sb.rpc('is_team'),
+  ])
   if (error) return undefined
   if (!data) return null
   return {
-    ...toRow(data as RawRow),
+    ...toRow({ ...(data as RawRow), badges: team.data === true ? ['team'] : [] }),
     bio: data.bio as string,
     shown: parseShown(data.shown),
     searchable: data.searchable as boolean,
@@ -144,7 +149,7 @@ export function setProfileFlair(id: string | null): Promise<Result<null>> {
   return rpc('set_profile_flair', { p_flair: id })
 }
 
-/** Choose the painting behind your profile; null goes back to the one your rank gives. */
+/** Choose the painting behind your profile; null goes back to the one your rating band gives. */
 export function setProfileBackdrop(id: string | null): Promise<Result<null>> {
   return rpc('set_profile_backdrop', { p_backdrop: id })
 }

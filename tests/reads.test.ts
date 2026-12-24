@@ -56,8 +56,8 @@ test('every read says what it counted', (t) => {
       postBets: 46,
       postBetsFaced: 34,
       postFolds: 14,
-      shownBets: 9,
-      shownBluffs: 3,
+      shownBets: 11,
+      shownBluffs: 4,
     }),
   )!
   t.deepEqual(
@@ -66,7 +66,7 @@ test('every read says what it counted', (t) => {
       ['Waits for real hands', 'Plays 14% of 212 hands'],
       ['Keeps betting after the flop', 'Bets or raises 38% of 120 moves after the flop'],
       ['Gives up a fair share', 'Folds to 41% of 34 bets after the flop'],
-      ['Often caught bluffing', '3 of 9 hands shown after a late bet were bluffs'],
+      ['Often caught bluffing', '4 of 11 hands shown after a late bet were bluffs'],
     ],
   )
   for (const r of reads) t.true(r.strength >= 0 && r.strength <= 1)
@@ -96,8 +96,8 @@ test('tight before the flop and a bluffer after it are two reads, not one', (t) 
     vpipHands: 36,
     postActions: 90,
     postBets: 40,
-    shownBets: 8,
-    shownBluffs: 4,
+    shownBets: 10,
+    shownBluffs: 5,
   })
   t.deepEqual(reads, [
     'Waits for real hands',
@@ -107,7 +107,9 @@ test('tight before the flop and a bluffer after it are two reads, not one', (t) 
 })
 
 test('the bluff read only appears once hands have been shown, and can clear somebody', (t) => {
-  t.false(labels({ handsDealt: 50, shownBets: 4, shownBluffs: 4 }).some((l) => l.includes('bluff')))
+  t.false(
+    labels({ handsDealt: 450, shownBets: 9, shownBluffs: 9 }).some((l) => l.includes('bluff')),
+  )
   t.is(labels({ handsDealt: 400, shownBets: 12, shownBluffs: 0 }).at(-1), 'Has it when they bet')
   t.is(
     labels({ handsDealt: 400, shownBets: 12, shownBluffs: 2 }).at(-1),

@@ -13,17 +13,16 @@
 // Whether you may sit down is asked of `lib/sitDown`, the function the route
 // asks, so a page that offers a table is a page whose button seats you.
 
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { ChevronRight, Lock, Star } from 'lucide-react'
 import { PageShell } from '@/components/PageShell'
 import { Splash } from '@/components/Splash'
 import { LimitCard } from '@/components/membership/LimitCard'
 import { Segmented } from '@/components/ui/segmented'
-import { CategoryArt } from './CategoryArt'
-import { ChallengerFace } from './ChallengerFace'
+import { TableCover } from './TableCover'
 import { VenueArt } from './VenueArt'
 import { MEMBERS_ONLY_NOTE, memberLocked } from './VenueBrowser'
 import { useRequireProfile } from './useRequireProfile'
@@ -31,7 +30,7 @@ import { HANDS_PER_LEVEL } from '@/config/blinds'
 import {
   SIDE_SHELF,
   VENUES,
-  dailyFor,
+  dailyOn,
   houseName,
   membershipForFamily,
   membershipForVenue,
@@ -45,6 +44,8 @@ import {
 } from '@/config/venues'
 import { isChallengeTable } from '@/lib/challenge'
 import { dailyDateKey, ordinal } from '@/lib/daily'
+import { ratingEnabled } from '@/lib/rating/local'
+import { tableRating } from '@/lib/rating/tables'
 import { TASTE_COPY } from '@/lib/membership/taste'
 import { challengeOnOffer, refuseSitDown, type SitDownRefusal } from '@/lib/sitDown'
 import { sound } from '@/lib/sound'
@@ -75,7 +76,9 @@ function formatNote(venue: Venue): string | null {
   if (venue.cash)
     return 'Cash game. No prize and no clock. Sit down with a stack, play as many hands as you like, and stand up whenever with what is in front of you. Bust and you can rebuy or walk.'
   if (venue.daily)
-    return `One tournament a day, free to enter, with the same cards for everyone. You play at the ${venue.dailyTier ?? 'Amateur'} tier: the higher your rank, the harder the regulars play and the more it pays. You get one go, and leaving early still counts.`
+    return `One tournament a day, free to enter, with the same cards for everyone. ${venue.dailyTier ? `You play at the ${venue.dailyTier} tier. ` : ''}The tier is your Pip Rating’s band, and the easiest one until you are rated: the higher it is, the harder the regulars play and the more it pays. You get one go, and leaving early still counts.`
+  if (venue.requiresWin)
+    return `Past the top of the ladder, and only for players who have won ${venueById(venue.requiresWin)?.name}. The regulars play their best, and the blinds climb slower than anywhere on the ladder.`
   switch (venue.format) {
     case 'turbo':
       return `Blinds rise every ${venue.handsPerLevel} hands instead of ${HANDS_PER_LEVEL}.`
@@ -119,6 +122,8 @@ function refusalLabel(refusal: SitDownRefusal, venue: Venue): string {
       return 'No challenge waiting here'
     case 'streak-locked':
       return 'Not unlocked yet'
+    case 'not-invited':
+      return `Win ${venueById(venue.requiresWin ?? '')?.name ?? 'the ladder'} to be invited`
   }
 }
 
@@ -135,22 +140,33 @@ interface Back {
   label: string
 }
 
-/** Back to the lobby, when the page was opened from it (`?from=home`). */
-function backFor(fallback: Back): Back {
-  const from = new URLSearchParams(window.location.search).get('from')
+/**
+ * Back to the lobby, when the page was opened from it (`?from=home`).
+ *
+ * Read through `useSearchParams`, not `window.location`: on a client-side
+ * navigation the address bar is only updated after the new page first renders,
+ * so `window.location` still held Home's own query, found no `from`, and back
+ * from a table opened on Home went to Venues (Will, 2026-12-20). The review
+ * screen learned the same thing about `?game=`.
+ */
+function useBack(fallback: Back): Back {
+  const from = useSearchParams().get('from')
+  if (from === 'bots') return { href: '/game/bots', label: 'Bots' }
   return from === 'home' ? { href: '/game', label: 'Menu' } : fallback
 }
 
 function Screen({
-  back,
+  back: fallback,
   title,
   children,
 }: {
+  /** Where back goes when the page was not opened from the lobby. */
   back: Back
   title: string
   children: React.ReactNode
 }) {
   const router = useRouter()
+  const back = useBack(fallback)
   return (
     <PageShell
       leading="back"
@@ -244,12 +260,17 @@ function Fact({ label, value, wide }: { label: string; value: React.ReactNode; w
   )
 }
 
-/** The five-dot difficulty read, beside its word. */
+/**
+ * The five-dot difficulty read, beside its word, and the Pip Rating the
+ * table's regulars play at where it has been measured (lib/rating/tables):
+ * a number to pick a table by, next to your own (Will, 2026-12-21).
+ */
 function Players({ from, to }: { from: Venue; to?: Venue }) {
   const easiest = difficulty(from)
   const hardest = difficulty(to ?? from)
+  const rated = ratingEnabled() && !to ? tableRating(from) : null
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex flex-wrap items-center gap-x-2">
       {easiest.label === hardest.label ? easiest.label : `${easiest.label} to ${hardest.label}`}
       <span className="flex gap-1">
         {[1, 2, 3, 4, 5].map((i) => (
@@ -266,6 +287,11 @@ function Players({ from, to }: { from: Venue; to?: Venue }) {
           />
         ))}
       </span>
+      {rated !== null && (
+        <span className="text-xs font-normal text-muted-foreground">
+          Rated about {rated.toLocaleString('en-GB')}
+        </span>
+      )}
     </span>
   )
 }
@@ -359,7 +385,7 @@ function VenueFacts({
         <Fact label="Each knockout" value={`+${money(venue.bounty)}`} />
       )}
       {!choices && <Fact label="Seats" value={`${venue.seats} players`} />}
-      <Fact label="Players" value={<Players from={venue} />} />
+      <Fact label="Players" value={<Players from={table} />} />
       {rung > 0 && <Fact label="Ladder" value={`Rung ${rung} of ${VENUES.length}`} />}
       {choices && (
         <div className={cn(TILE, 'basis-full')}>
@@ -380,25 +406,13 @@ function VenueFacts({
   )
 }
 
-/** The cover: a face for a challenger, the room's own painting otherwise. */
-function cover(
-  venue: Venue,
-  accent: string,
-  challenger?: React.ComponentProps<typeof ChallengerFace>['character'],
-) {
-  const art = 'absolute inset-0 size-full'
-  if (challenger) return <ChallengerFace character={challenger} accent={accent} className={art} />
-  if (venue.cash || venue.daily)
-    return <CategoryArt id={venue.id} accent={accent} className={art} />
-  return <VenueArt id={venue.id} accent={accent} className={art} />
-}
-
 // --- one table ---------------------------------------------------------------
 
 /** Where a table's page goes back to when nothing says otherwise. */
 function homeOf(venue: Venue): Back {
   if (venue.cash) return { href: '/game/rail', label: 'The Rail' }
-  if (VENUES.some((v) => v.id === venue.id)) return { href: '/game/ladder', label: 'Venues' }
+  if (venue.requiresWin || VENUES.some((v) => v.id === venue.id))
+    return { href: '/game/ladder', label: 'Venues' }
   return { href: '/game', label: 'Menu' }
 }
 
@@ -406,7 +420,13 @@ function homeOf(venue: Venue): Back {
 export function VenueScreen({ id }: { id: string }) {
   const ready = useRequireProfile()
   if (!ready) return <Splash />
-  return <VenueScreenBody id={id} />
+  // `useBack` reads the query, which a statically exported page may only do
+  // under a Suspense boundary.
+  return (
+    <Suspense fallback={<Splash />}>
+      <VenueScreenBody id={id} />
+    </Suspense>
+  )
 }
 
 function VenueScreenBody({ id }: { id: string }) {
@@ -414,7 +434,7 @@ function VenueScreenBody({ id }: { id: string }) {
   const member = useEntitlement()
   const roll = useProfile((s) => s.roll)
   const escrow = useProfile((s) => s.escrow)
-  const peakRoll = useProfile((s) => s.peakRoll)
+  const ratingCore = useProfile((s) => s.rating.core)
   const venueRecords = useProfile((s) => s.venueRecords)
   const challengeWins = useProfile((s) => s.challengeWins)
   const challengesPlayed = useProfile((s) => s.challengesPlayed)
@@ -425,7 +445,7 @@ function VenueScreenBody({ id }: { id: string }) {
   const base = venueById(id)
   if (!base) return <Splash />
   // The Daily at this player's tier, the one the route will seat them at.
-  const venue = base.daily ? dailyFor(peakRoll) : base
+  const venue = base.daily ? dailyOn(dailyDateKey(), ratingCore, daily) : base
   const table = withSeats(venue, seats)
 
   const input = { roll, escrow, venueRecords, challengeWins, challengesPlayed, owned }
@@ -437,9 +457,9 @@ function VenueScreenBody({ id }: { id: string }) {
 
   const name = challenger?.name ?? venue.name
   return (
-    <Screen back={backFor(homeOf(venue))} title={name}>
+    <Screen back={homeOf(venue)} title={name}>
       <TableCard
-        art={cover(venue, venue.accent, challenger)}
+        art={<TableCover venue={venue} challenger={challenger} />}
         accent={venue.accent}
         kicker={challenger ? venue.name : venueTag(venue)}
         name={name}
@@ -472,7 +492,13 @@ function VenueScreenBody({ id }: { id: string }) {
 export function FamilyScreen({ id }: { id: string }) {
   const ready = useRequireProfile()
   if (!ready) return <Splash />
-  return <FamilyScreenBody id={id} />
+  // `useBack` reads the query, which a statically exported page may only do
+  // under a Suspense boundary.
+  return (
+    <Suspense fallback={<Splash />}>
+      <FamilyScreenBody id={id} />
+    </Suspense>
+  )
 }
 
 function FamilyScreenBody({ id }: { id: string }) {
@@ -497,7 +523,7 @@ function FamilyScreenBody({ id }: { id: string }) {
   const play = (venue: Venue) => router.push(playPath(venue))
 
   return (
-    <Screen back={backFor({ href: '/game/side', label: 'Side Tables' })} title={family.game}>
+    <Screen back={{ href: '/game/side', label: 'Side Tables' }} title={family.game}>
       <TableCard
         art={
           <VenueArt id={family.art} accent={family.accent} className="absolute inset-0 size-full" />

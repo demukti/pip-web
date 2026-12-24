@@ -40,6 +40,7 @@ import { DealtCard } from '@/components/PlayingCard'
 import { HeroCards, HeroPanel, Seat, TableStyleContext } from '@/components/table/parts'
 import { MoveChip } from './GradeChip'
 import { HandPicker, type HandFilter } from './HandPicker'
+import { ReadLine, ReadSheet } from './ReadLine'
 import type { Card } from '@/lib/poker/cards'
 import { showdownOdds } from '@/lib/poker/equity'
 import { HERO_ID, everyLiveHandKnown, handStateAt, liveHands } from '@/lib/review/handState'
@@ -61,6 +62,8 @@ export function ReviewTable({
   shared = false,
   plain = false,
   onBack,
+  startHand = 0,
+  onSummary,
 }: {
   session: ReviewSession
   /** One hand out of a `/hand` link, reviewed in public. See the header. */
@@ -73,6 +76,10 @@ export function ReviewTable({
   plain?: boolean
   /** Where back goes. Without it, the menu the session came from. */
   onBack?: () => void
+  /** The hand to open on: one picked from the summary (`ReviewSummary`). */
+  startHand?: number
+  /** Where the review opened on a summary, back goes to it rather than out. */
+  onSummary?: () => void
 }) {
   const router = useRouter()
   const [copied, copy] = useCopied()
@@ -91,9 +98,11 @@ export function ReviewTable({
   // two**, because stepping off the end of a hand moves both — the forward
   // arrow runs the session end to end rather than offering to replay the hand
   // you have just watched (Will, 2026-09-21).
-  const [at, setAt] = useState({ hand: 0, step: 0 })
+  const [at, setAt] = useState({ hand: startHand, step: 0 })
   const atRef = useRef(at)
   const [picking, setPicking] = useState(false)
+  // The full read, open in its sheet.
+  const [reading, setReading] = useState(false)
   const [filter, setFilter] = useState<HandFilter>('all')
 
   const { hand: handIndex, step } = at
@@ -215,6 +224,8 @@ export function ReviewTable({
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
   keys.current = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
+    // The sheet is about this move, so the hand holds still behind it.
+    if (reading) return
     if (e.key === 'ArrowRight' || e.key === ' ') moveStep(1)
     else if (e.key === 'ArrowLeft') moveStep(-1)
     else if (e.key === 'ArrowDown' || e.key === 'j') goHand(handIndex + 1)
@@ -358,9 +369,8 @@ export function ReviewTable({
   // sized a quarter of a pixel under its contents reads as a broken font rather
   // than as a design, which is why this is worth four extra pixels of felt.
   //
-  // `line-clamp-2` is the other half: a third line is still possible on a very
-  // narrow phone with a long read, and an ellipsis is an honest way to end
-  // early where a cut through the middle of a word is not.
+  // `ReadLine` is the other half: a third line is still possible on a narrow
+  // phone with a long read, so it stops at two and "See more…" opens the rest.
   const commentaryLine = commentary && (
     <motion.div
       key={`${handIndex}:${step}`}
@@ -373,22 +383,17 @@ export function ReviewTable({
           nothing read as a step where the feature had failed. "Fine" is a
           verdict too: it means the chips did not care either way. */}
       <p className="flex items-center gap-2 text-sm font-medium">
-        {!plain && commentary.move && <MoveChip verdict={commentary.move.verdict} />}
+        {!plain && commentary.chip && <MoveChip verdict={commentary.chip} />}
         <span className="truncate">{commentary.said}</span>
+        {/* The better move, named, when the one made was not it. */}
+        {!plain && commentary.better && (
+          <span className="ml-auto shrink-0 rounded-full bg-foreground/[0.08] px-2.5 py-1 text-2xs font-semibold">
+            Best move: {commentary.better}
+          </span>
+        )}
       </p>
       {!plain && commentary.verdict && (
-        <p
-          className={cn(
-            'mt-0.5 line-clamp-2 text-2xs leading-snug sm:text-xs',
-            commentary.tone === 'good'
-              ? 'text-emerald-500'
-              : commentary.tone === 'bad'
-                ? 'text-suit-red'
-                : 'text-muted-foreground',
-          )}
-        >
-          {commentary.verdict}
-        </p>
+        <ReadLine commentary={commentary} onMore={() => setReading(true)} />
       )}
     </motion.div>
   )
@@ -405,7 +410,10 @@ export function ReviewTable({
           leading={shared ? 'none' : 'back'}
           chrome={false}
           showWordmark={false}
-          onBack={onBack ?? (() => router.push(session.room ? '/game/multiplayer' : '/game'))}
+          backLabel={onSummary ? 'Summary' : undefined}
+          onBack={
+            onSummary ?? onBack ?? (() => router.push(session.room ? '/game/multiplayer' : '/game'))
+          }
           title={
             <>
               <span className="text-sm font-medium text-muted-foreground">{session.venueName}</span>
@@ -550,6 +558,10 @@ export function ReviewTable({
 
             <div className="w-full max-w-xl">{controls}</div>
           </div>
+        )}
+
+        {!plain && commentary?.verdict && (
+          <ReadSheet commentary={commentary} open={reading} onOpenChange={setReading} />
         )}
 
         {!shared && (

@@ -1,5 +1,7 @@
 'use client'
 
+import { useState } from 'react'
+
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { ChevronRight, Lock } from 'lucide-react'
@@ -9,6 +11,7 @@ import { useMoney } from '@/lib/useMoney'
 import { useSpendableRoll } from '@/lib/useSpendableRoll'
 import { sound } from '@/lib/sound'
 import { SectionScreen } from './SectionScreen'
+import { arrivedByTab, TablesTabs } from './TablesTabs'
 import { CategoryArt } from './CategoryArt'
 import { useRequireProfile } from './useRequireProfile'
 
@@ -19,6 +22,8 @@ import { useRequireProfile } from './useRequireProfile'
  * (TableScreen); sitting down happens from there.
  */
 export function RailBrowser() {
+  // Opened by a tab of the Tables screen: the header stands still.
+  const [still] = useState(arrivedByTab)
   const ready = useRequireProfile()
   const router = useRouter()
   const spendable = useSpendableRoll()
@@ -27,9 +32,11 @@ export function RailBrowser() {
 
   return (
     <SectionScreen
-      title="The Rail"
-      subtitle="Cash tables. Sit down, stand up when you like — the chips in front of you are yours."
+      still={still}
+      title="Tables"
+      subtitle="The Rail: cash tables. Sit down, stand up when you like — the chips in front of you are yours."
     >
+      <TablesTabs on="rail" />
       {/* Columns by the room in rem, so a bigger text size drops to one card
           a row rather than squeezing the names (see Home's tile row). */}
       <div className="@container">

@@ -24,9 +24,10 @@
 // these stats.
 //
 // The AI version is `fast`, which makes exactly v1's decisions sooner. A table
-// at the top of the ladder plays the ranged AI instead (`tableAi`), which reads
-// and re-raises differently, so `--table-ai` is the one to read a high venue's
-// cast with: it is slower, and it is what a player there sits against.
+// from `RANGED_AI_FROM_SKILL` up (the Pool Hall on) plays the ranged AI instead
+// (`tableAi`), which reads and re-raises differently, so `--table-ai` is the one
+// to read those venues' cast with: it is slower, and it is what a player there
+// sits against.
 
 import { spawn } from 'node:child_process'
 import os from 'node:os'

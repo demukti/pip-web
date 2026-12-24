@@ -3,8 +3,7 @@
 // store decides when to run detection and the profile store persists what's
 // been earned; nothing here touches React or storage.
 
-import { VENUES, type Venue } from '@/config/venues'
-import { RANKS } from '@/config/ranks'
+import { THE_INVITATIONAL, VENUES, type Venue } from '@/config/venues'
 import { NICKNAMES, nicknameKeyFor } from '@/config/handNames'
 import { CHALLENGEABLE_CAST, isChallengeTable } from '@/lib/challenge'
 import type { Card } from '@/lib/poker/cards'
@@ -32,13 +31,14 @@ const JADE = '#3fa78e'
 const VIOLET = '#9a7fd1'
 
 /** Venue chips — earned by *winning* the venue, not entering it. */
-const venueChips: AwardDef[] = VENUES.map((v, i) => ({
+const venueChips: AwardDef[] = [...VENUES, THE_INVITATIONAL].map((v, i) => ({
   id: `venue-${v.id}`,
   kind: 'venue',
   name: v.name,
   how: `Win ${v.name}`,
   color: v.accent,
-  glyph: String(i + 1),
+  // The rung's number; the Invitational is past the ladder and has none.
+  glyph: i < VENUES.length ? String(i + 1) : '★',
 }))
 
 /** Hand chips — first time the hand *wins a showdown* (a real moment, not a folded-out technicality). */
@@ -248,7 +248,21 @@ const SCALP_RUNGS: readonly { id: string; at: number }[] = [
   { id: 'journey-scalps-all', at: CHALLENGEABLE_CAST.length },
 ]
 
-const rankMin = (name: string) => RANKS.find((r) => r.name === name)!.min
+/**
+ * The Roll's milestones, by the highest Roll ever reached. The first four were
+ * the Roll's rank titles until 2026-12-23, when the rating's band became the only
+ * rank. The chips stay, named by amount, and so do their ids, because people have
+ * earned them.
+ */
+export const ROLL_MILESTONES: readonly { id: string; at: number }[] = [
+  { id: 'journey-regular', at: 1_000 },
+  { id: 'journey-shark', at: 10_000 },
+  { id: 'journey-pro', at: 100_000 },
+  { id: 'journey-legend', at: 1_000_000 },
+  { id: 'journey-roll-10m', at: 10_000_000 },
+  { id: 'journey-roll-100m', at: 100_000_000 },
+  { id: 'journey-roll-1b', at: 1_000_000_000 },
+]
 
 /** Journey chips — the story of the grind. */
 const journeyChips: AwardDef[] = [
@@ -271,34 +285,59 @@ const journeyChips: AwardDef[] = [
   {
     id: 'journey-regular',
     kind: 'journey',
-    name: 'Regular',
-    how: 'Reach the Regular rank',
+    name: '1K Roll',
+    how: 'Reach a Roll of 1,000 chips',
     color: PIP,
     glyph: '1K',
   },
   {
     id: 'journey-shark',
     kind: 'journey',
-    name: 'Shark',
-    how: 'Reach the Shark rank',
+    name: '10K Roll',
+    how: 'Reach a Roll of 10,000 chips',
     color: PIP,
     glyph: '10K',
   },
   {
     id: 'journey-pro',
     kind: 'journey',
-    name: 'Pro',
-    how: 'Reach the Pro rank',
+    name: '100K Roll',
+    how: 'Reach a Roll of 100,000 chips',
     color: PIP,
     glyph: '.1M',
   },
   {
     id: 'journey-legend',
     kind: 'journey',
-    name: 'Legend',
-    how: 'Reach the Legend rank',
+    name: '1M Roll',
+    how: 'Reach a Roll of 1,000,000 chips',
     color: PIP,
     glyph: '1M',
+  },
+  // Past the ladder the milestones turn gold (Will, 2026-12-23).
+  {
+    id: 'journey-roll-10m',
+    kind: 'journey',
+    name: '10M Roll',
+    how: 'Reach a Roll of 10,000,000 chips',
+    color: GOLD,
+    glyph: '10M',
+  },
+  {
+    id: 'journey-roll-100m',
+    kind: 'journey',
+    name: '100M Roll',
+    how: 'Reach a Roll of 100,000,000 chips',
+    color: GOLD,
+    glyph: '.1B',
+  },
+  {
+    id: 'journey-roll-1b',
+    kind: 'journey',
+    name: '1B Roll',
+    how: 'Reach a Roll of 1,000,000,000 chips',
+    color: GOLD,
+    glyph: '1B',
   },
   {
     id: 'journey-scalps-5',
@@ -421,7 +460,10 @@ export function detectAwards(ctx: AwardContext, owned: Record<string, number>): 
   if (ctx.heroWon && ctx.showdown && isAceKing(ctx.heroHole)) add('moment-bigslick')
   if (ctx.knockedOut) add('moment-knockout')
   if (ctx.knockedOut && ctx.eliminatedCount >= 2) add('moment-doubleko')
-  if (ctx.tournamentWon && ctx.venue.freeroll !== true) {
+  // Not at a friendly table: it is free and softest first, so a chip for winning
+  // one would be a chip for asking.
+  const counts = ctx.venue.freeroll !== true && ctx.venue.friendly !== true
+  if (ctx.tournamentWon && counts) {
     if (ctx.lowestStack <= ctx.startingStack / 10) add('moment-comeback')
     if (ctx.lowestStack <= ctx.bigBlind) add('moment-chipandchair')
   }
@@ -434,7 +476,7 @@ export function detectAwards(ctx: AwardContext, owned: Record<string, number>): 
   }
 
   // Venue + comeback chips fire on taking the table down (ladder venues only).
-  if (ctx.tournamentWon && ctx.venue.freeroll !== true) {
+  if (ctx.tournamentWon && counts) {
     add(`venue-${ctx.venue.id}`)
     if (ctx.cameFromFreeroll) add('journey-kitchen')
   }
@@ -456,12 +498,9 @@ export function detectAwards(ctx: AwardContext, owned: Record<string, number>): 
     }
   }
 
-  // The journey: first pot, then rank chips from the (already updated) peak Roll.
+  // The journey: first pot, then the Roll's milestones, from the (already updated) peak.
   if (ctx.heroWon) add('journey-first')
-  if (ctx.peakRoll >= rankMin('Regular')) add('journey-regular')
-  if (ctx.peakRoll >= rankMin('Shark')) add('journey-shark')
-  if (ctx.peakRoll >= rankMin('Pro')) add('journey-pro')
-  if (ctx.peakRoll >= rankMin('Legend')) add('journey-legend')
+  for (const m of ROLL_MILESTONES) if (ctx.peakRoll >= m.at) add(m.id)
 
   return earned
 }

@@ -4,7 +4,7 @@
 //
 // One list, two homes. On a desktop menu screen it stands at the left the whole
 // time (`DesktopSidebar`, from PageShell). On a phone it slides in from the left
-// when you tap your face in the bar (`SidebarDrawer`). It is never on a table:
+// when you tap More in the bottom bar (`SidebarDrawer`, from `BottomBar`). It is never on a table:
 // the felt keeps the whole screen, and its bar keeps Style and Settings.
 //
 // It took Style, Settings and the profile off the top bar, which now says pip
@@ -17,17 +17,17 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { motion } from 'framer-motion'
 import {
   BarChart3,
+  CalendarDays,
   Crown,
   Dumbbell,
+  Gauge,
   GraduationCap,
   House,
-  Layers,
   type LucideIcon,
   Map as MapIcon,
   Palette,
   Settings,
   ShoppingBag,
-  Sparkles,
   Trophy,
   UserPlus,
   Users,
@@ -40,8 +40,9 @@ import { useOpenOwnProfile } from '@/components/social/useOpenOwnProfile'
 import { ShopDialog } from '@/components/menu/ShopDialog'
 import { AccountDialog } from '@/components/settings/AccountDialog'
 import { StyleDialog } from '@/components/settings/StyleDialog'
+import { useTeam } from '@/lib/admin/api'
 import { avatarRingById } from '@/config/cosmetics'
-import { rankFor } from '@/config/ranks'
+import { tablePagePath, THE_DAILY } from '@/config/venues'
 import { roomsConfigured } from '@/lib/multiplayer/client'
 import { bandFor, isProvisional, ratingOf } from '@/lib/rating'
 import { ratingEnabled } from '@/lib/rating/local'
@@ -53,6 +54,7 @@ import { Flair } from '@/components/Flair'
 import { useHydrated } from '@/lib/useHydrated'
 import { shortChips } from '@/lib/useMoney'
 import { useEntitlement } from '@/store/entitlement'
+import { formatChips } from '@/lib/useMoney'
 import { useProfile } from '@/store/profile'
 import { useSocial } from '@/store/social'
 import { useSync } from '@/store/sync'
@@ -63,18 +65,18 @@ interface Item {
   icon: LucideIcon
   /** Also lit on these paths, for pages a section opens. */
   also?: string[]
+  /** Never lit on these, for a page another row owns. */
+  except?: string[]
   badge?: number
 }
 
 /**
  * Your face and name, and your Pip Rating with its band at the end of the row,
- * the way a chess site carries your rating beside your name. The Roll's rank is
- * not here: it measures something else, and next to an unlabelled number it
- * read as the rating's band (Will, 2026-12-05). It is on Stats and your
- * profile. Tapping the row opens your profile (`useOpenOwnProfile`).
+ * the way a chess site carries your rating beside your name. The band is the only
+ * rank there is: the Roll's own titles went on 2026-12-23. Tapping the row opens your profile (`useOpenOwnProfile`).
  */
 function Who({ onOpen }: { onOpen: () => void }) {
-  const { name, avatar, peakRoll, avatarRing, rating, flair } = useProfile()
+  const { name, avatar, roll, avatarRing, rating, flair } = useProfile()
   const handle = useSocial((s) => s.me?.handle)
   const rated = ratingEnabled()
   const value = ratingOf(rating.core)
@@ -116,7 +118,7 @@ function Who({ onOpen }: { onOpen: () => void }) {
           </span>
         ) : (
           <span className="block truncate text-xs text-muted-foreground">
-            {handle ? `@${handle}` : rankFor(peakRoll).name}
+            {handle ? `@${handle}` : `${formatChips(roll)} chips`}
           </span>
         )}
       </span>
@@ -131,7 +133,8 @@ function NavLink({ item, onGo }: { item: Item; onGo?: () => void }) {
       ? path === '/game'
       : path === item.href ||
         path.startsWith(`${item.href}/`) ||
-        (item.also ?? []).some((p) => path.startsWith(p))
+        ((item.also ?? []).some((p) => path.startsWith(p)) &&
+          !(item.except ?? []).some((p) => path.startsWith(p)))
   const Icon = item.icon
   return (
     <Link
@@ -207,6 +210,8 @@ function Action({
 function SidebarBody({ onGo }: { onGo?: () => void }) {
   const unread = useSocial((s) => s.unread)
   const member = useEntitlement()
+  // Team Pip's own page (docs/admin.md). The server checks again before it answers.
+  const team = useTeam()
   const signedOut = useSync((s) => s.ready && s.status === 'signed-out') && syncConfigured()
   const hydrated = useHydrated()
   const roll = useProfile((s) => s.roll)
@@ -218,9 +223,24 @@ function SidebarBody({ onGo }: { onGo?: () => void }) {
 
   const play: Item[] = [
     { href: '/game', label: 'Home', icon: House },
-    { href: '/game/ladder', label: 'Venues', icon: MapIcon, also: ['/game/table'] },
-    { href: '/game/rail', label: 'The Rail', icon: Sparkles },
-    { href: '/game/side', label: 'Side Tables', icon: Layers, also: ['/game/blackjack'] },
+    // One row for the three kinds of table (menu/TablesTabs). They were
+    // Venues, The Rail and Side Tables: three words for somewhere to sit down.
+    {
+      href: '/game/ladder',
+      label: 'Tables',
+      icon: MapIcon,
+      also: [
+        '/game/table',
+        '/game/rail',
+        '/game/side',
+        '/game/blackjack',
+        '/game/custom',
+        '/game/bots',
+      ],
+      except: [tablePagePath(THE_DAILY)],
+    },
+    // The Daily had no way in but its tile on Home (2026-12-20).
+    { href: tablePagePath(THE_DAILY), label: 'The Daily', icon: CalendarDays },
     ...(roomsConfigured()
       ? [{ href: '/game/multiplayer', label: 'Multiplayer', icon: Wifi, also: ['/game/room'] }]
       : []),
@@ -308,6 +328,9 @@ function SidebarBody({ onGo }: { onGo?: () => void }) {
           <NavLink item={{ href: '/membership', label: 'Membership', icon: Crown }} onGo={onGo} />
         )}
         <NavLink item={{ href: '/settings', label: 'Settings', icon: Settings }} onGo={onGo} />
+        {team && (
+          <NavLink item={{ href: '/game/admin', label: 'Admin', icon: Gauge }} onGo={onGo} />
+        )}
       </div>
       <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
       <StyleDialog open={styleOpen} onOpenChange={setStyleOpen} />

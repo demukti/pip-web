@@ -29,7 +29,7 @@ Both are the same sit-and-go as the ladder:
 - the last player with chips wins buy-in × seats, bots included.
 
 The buy-in comes out of the Roll and the prize goes into it (ruled 2026-10-06). Nobody at a
-table ever sees another player's Roll or rank.
+table ever sees another player's Roll. (Their Pip Rating shows if their profile shows it.)
 
 ## Rulings (Will)
 
@@ -44,10 +44,30 @@ table ever sees another player's Roll or rank.
 | Free tables | **A room or slow game hosted without the membership has at most 4 seats and no camera or voice.** Members host up to 8, with both. Decided when the room opens (`freeHost`); rooms opened before the rule keep what they had. | 2026-11-02 |
 | Empty tables | **A live table nobody has open stops dealing** at the next hand and closes after ten minutes (`EMPTY_HOLD_MS`) unless somebody comes back. Slow games are exempt. | 2026-10-25 |
 | Format | **Sit-and-go**, at ladder venue stakes. | 2026-10-11 |
-| Chips | **The Roll**, and nobody sees anybody else's Roll or rank. | 2026-10-06 |
+| Chips | **The Roll**, and nobody sees anybody else's Roll. | 2026-10-06 |
 | Bots | **A host may add the cast to a live room**, an open table included. (Quick match filled with AI strangers after about 30 seconds.) | 2026-10-11 |
 | Where | **A separate Worker**, so the Pages deploy is untouched. | 2026-10-11 |
 | Menu | **A fifth tile** under "Other ways to play", first in the row and full width on a phone. | 2026-10-11 |
+
+## Leaving a table open while you wait (2026-12-23)
+
+The host of a live room can go and do something else until people turn up, as at a slow game,
+whether the table is open to anyone or for friends with the code.
+
+- **Back keeps the room open** for its host until the deal (`RoomScreen` `waitingHost`). **Leave
+  this room** (the door in the bar) gives the seat up: the room passes to whoever has been there
+  longest, or closes if nobody is. With somebody else seated it asks first: **Close for
+  everyone** (`closeRoom`, host only, before the deal) or **Just leave**. A guest's Back still gives up their seat.
+- **It waits in Your games**, on Home and the hub, for the host only: the room sends their index a
+  card marked `live` (`indexHost` in `rooms/src/room.ts`, `liveCardHolder`) until it is dealt or
+  closed. It never counts as a slow game.
+- **The host is pushed when somebody joins** and they are not at the table, live or slow
+  (`tellHost`, `joinedPush`): under the Friends switch, once per person per table. A live
+  table's goes even in quiet hours (Will, 2026-12-23: they opened it minutes ago and are
+  waiting); a slow game's waits for them to end. A socket silent for 20 seconds (a locked
+  phone) counts as away.
+- The clocks are unchanged: an undealt live room closes 2 hours after it was opened, a slow one
+  after 3 days. Only the host can deal a live room.
 
 ## Slow games (2026-10-22)
 
@@ -95,7 +115,8 @@ The rules are `src/lib/multiplayer/notices.ts`; `Player` keeps the prefs, device
 - **Email** (Resend), off until the player turns it on, if the move is still waiting a quarter of the way through the clock, or after
   5 minutes with no device. One email lists every game waiting on you, at most one every 12 hours,
   with a signed one-click off link (`/notify/off`).
-- **Nothing in quiet hours** (it waits for them to end), and nothing while the table is open.
+- **Nothing in quiet hours** (it waits for them to end; the one exception is somebody joining a
+  live table you opened), and nothing while the table is open.
 - A finished game is a push, never an email.
 - **Settings → Notifications:** Push notifications (the main switch; turning it on asks this
   device and registers it), and under it Friends, Slow games, Leaderboard and Streak; then Slow
@@ -398,6 +419,8 @@ Two browsers, or a phone and a laptop. One should be a member and the other a fr
       sheet on a phone or copies the link on a desktop.
 - [ ] The friend opens the link and sees the host's name, the stake and the buy-in. Tapping
       **Join** puts them in a chair on the host's screen.
+- [ ] The host goes Back before anybody joins. The table is under **Your games**; a friend joins,
+      the host's phone says so, and tapping it opens the table with their seat kept.
 - [ ] The host adds a regular, removes it, adds it again, then deals. The buy-in leaves both
       Rolls once.
 - [ ] Each player sees only their own cards until a showdown.

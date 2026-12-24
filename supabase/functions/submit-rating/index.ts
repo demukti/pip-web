@@ -1,6 +1,6 @@
 // Take a signed-in player's rated hands and update their public Pip Rating.
 //
-// POST { hands: SubmittedHand[], name, avatar, hidden? } with the player's
+// POST { hands: SubmittedHand[], name, avatar, hidden?, sentAt? } with the player's
 // access token → { rating, peak, ratedDecisions, core, hidden }.
 // POST { hands: [] } reads the stored row back without changing anything,
 // unless the room server has left hands in `rating_inbox`: those are counted.
@@ -18,9 +18,11 @@ import {
   cleanName,
   decideSubmission,
   parseCore,
+  parseCounted,
   type PublicNumbers,
   RETRYABLE,
   type ServerState,
+  storedCounted,
   validateServed,
 } from '../_shared/rating.ts'
 
@@ -58,7 +60,13 @@ Deno.serve(async (req) => {
   if (authError || !auth.user) return json({ error: 'signed-out' }, 401)
   const userId = auth.user.id
 
-  let body: { hands?: unknown; name?: unknown; avatar?: unknown; hidden?: unknown }
+  let body: {
+    hands?: unknown
+    name?: unknown
+    avatar?: unknown
+    hidden?: unknown
+    sentAt?: unknown
+  }
   try {
     body = await req.json()
   } catch {
@@ -97,6 +105,9 @@ Deno.serve(async (req) => {
     ? {
         core: parseCore(stateRow.core),
         lastHandAt: Number(stateRow.last_hand_at) || 0,
+        // A row from before hands were remembered: everything up to its last hand is counted.
+        floorAt: Number(stateRow.counted_from ?? stateRow.last_hand_at) || 0,
+        ...parseCounted(stateRow.counted),
         lastSubmitAt: stateRow.last_submit_at ? Date.parse(stateRow.last_submit_at) : null,
         hourStart: stateRow.hour_start ? Date.parse(stateRow.hour_start) : null,
         hourDecisions: stateRow.hour_decisions ?? 0,
@@ -131,11 +142,14 @@ Deno.serve(async (req) => {
   }
 
   const now = Date.now()
-  const result = decideSubmission(body.hands, stored, row, now, served)
+  const sentAt = typeof body.sentAt === 'number' ? body.sentAt : undefined
+  const result = decideSubmission(body.hands, stored, row, now, served, sentAt)
   const toRow = (s: ServerState) => ({
     user_id: userId,
     core: s.core,
     last_hand_at: s.lastHandAt,
+    counted_from: s.floorAt,
+    counted: storedCounted(s),
     last_submit_at: s.lastSubmitAt === null ? null : new Date(s.lastSubmitAt).toISOString(),
     hour_start: s.hourStart === null ? null : new Date(s.hourStart).toISOString(),
     hour_decisions: s.hourDecisions,
@@ -146,6 +160,8 @@ Deno.serve(async (req) => {
     if (stored || result.state.rejected > 0)
       await admin.from('rating_state').upsert(toRow(result.state))
     const retry = RETRYABLE.includes(result.reason)
+    // Why, for whoever reads `rating_state.rejected`: the count alone cannot say.
+    if (!retry) console.warn(`submit-rating: refused ${userId}: ${result.reason}`)
     return json({ error: result.reason, retry }, retry ? 429 : 422)
   }
 

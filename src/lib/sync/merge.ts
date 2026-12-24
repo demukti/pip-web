@@ -27,8 +27,11 @@ import { emptyReviewStats } from '@/lib/review/stats'
 import { mergeStreaks, streakFromDaily } from '@/lib/streak'
 import { mergeTaste } from '@/lib/membership/taste'
 import { mergeFreeReport } from '@/lib/membership/freeReport'
+import { mergeFreeReview } from '@/lib/membership/freeReview'
+import { mergeFocus } from '@/lib/report/focus'
 import { mergeRatings } from '@/lib/rating/local'
 import { mergeBests, mergeFreeRounds } from '@/lib/quick/rounds'
+import { mergeChipmas } from '@/lib/chipmas'
 import { mergeRewards } from '@/lib/dailyReward'
 import { mergeLoans } from '@/lib/loans'
 import { STARTING_ROLL } from '@/config/venues'
@@ -176,6 +179,7 @@ export function mergeProfiles(local: ProfileData, remote: ProfileData, side: Sid
     // profile written before v18 has no such field and `pickUnhandled` would
     // otherwise leave it `undefined`, which the type does not allow.
     customTable: winner.customTable ?? loser.customTable ?? null,
+    botTable: winner.botTable ?? loser.botTable ?? null,
     // An open blackjack session belongs to the device holding the chips, and
     // the chips are in the Roll that the chosen side won. Taking the loser's
     // session would hand this device a stack the winning Roll never paid for.
@@ -196,8 +200,14 @@ export function mergeProfiles(local: ProfileData, remote: ProfileData, side: Sid
     // The free report, for the same reason: an opened one stays opened, and
     // the earlier day stands so a second device cannot stretch it.
     freeReport: mergeFreeReport(local.freeReport, remote.freeReport),
+    // Today's free review: a spent one stays spent.
+    freeReview: mergeFreeReview(local.freeReview, remote.freeReview),
+    // The report's focus: the one set earlier, so its progress is kept.
+    focus: mergeFocus(local.focus, remote.focus),
     // A claimed reward stays claimed, for the same reason.
     dailyReward: mergeRewards(local.dailyReward, remote.dailyReward),
+    // Chip-mas rewards claimed: the device that is ahead has seen more of them.
+    chipmas: mergeChipmas(local.chipmas, remote.chipmas),
     // A quick game's free round stays spent, for the same reason; a best only
     // grows, so the higher one stands whichever side is chosen.
     quickRounds: mergeFreeRounds(local.quickRounds, remote.quickRounds),
@@ -264,6 +274,7 @@ export function isPristine(p: ProfileData): boolean {
     // it would hand this device a second one today.
     (p.taste ?? null) === null &&
     (p.freeReport ?? null) === null &&
+    (p.freeReview ?? null) === null &&
     // Same for a spent free round, and a best is progress.
     Object.keys(p.quickRounds ?? {}).length === 0 &&
     Object.keys(p.quickBests ?? {}).length === 0 &&
@@ -494,7 +505,10 @@ function pickUnhandled(winner: ProfileData, loser: ProfileData): Partial<Profile
     'streak',
     'taste',
     'freeReport',
+    'freeReview',
+    'focus',
     'dailyReward',
+    'chipmas',
     'quickRounds',
     'quickBests',
     'rating',

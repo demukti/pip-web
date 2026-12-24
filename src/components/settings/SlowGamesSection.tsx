@@ -110,7 +110,11 @@ function RoomSwitches({ emails }: { emails: boolean }) {
       {/* What is pushed, each under the main switch, set in under its label. */}
       {(
         [
-          ['friends', 'Friends', 'Requests, challenges, invites, and tables they open.'],
+          [
+            'friends',
+            'Friends',
+            'Requests, challenges, invites, tables they open, and anyone joining yours.',
+          ],
           ['tables', 'Open tables', 'When anyone opens a table. One every 3 hours at most.'],
           ['slow', 'Slow games', 'When it’s your move.'],
           ['rating', 'Leaderboard', 'When someone passes you on the Pip Rating.'],
@@ -147,7 +151,7 @@ function RoomSwitches({ emails }: { emails: boolean }) {
         icon={Moon}
         tint="pip"
         label="Quiet hours"
-        hint="Slow game clocks stop and nothing is sent."
+        hint="Slow game clocks stop and nothing is sent, unless someone joins a live table you opened."
       >
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm @[16rem]:pl-11">
           <input

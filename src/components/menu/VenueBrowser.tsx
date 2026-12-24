@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Splash } from '@/components/Splash'
 import { sound } from '@/lib/sound'
@@ -9,6 +9,7 @@ import { useSpendableRoll } from '@/lib/useSpendableRoll'
 import { tablePagePath, venueTag, type Venue } from '@/config/venues'
 import { useEntitlement } from '@/store/entitlement'
 import { SectionScreen } from './SectionScreen'
+import { arrivedByTab, TablesTabs, type TablesTab } from './TablesTabs'
 import { VenueTile, type TileVM } from './venueCard'
 import { useRequireProfile } from './useRequireProfile'
 
@@ -33,14 +34,19 @@ export function VenueBrowser({
   venues,
   tiered = false,
   extraTile,
+  tab,
 }: {
   title: string
   subtitle?: string
   venues: readonly Venue[]
   tiered?: boolean
+  /** One of the Tables screen's three kinds: shows the tabs, lit on this one. */
+  tab?: TablesTab
   /** One more tile after the venues, for a thing that is not a venue. */
   extraTile?: React.ReactNode
 }) {
+  // Opened by a tab of the Tables screen: the header stands still.
+  const [still] = useState(() => (tab ? arrivedByTab() : false))
   const ready = useRequireProfile()
   const router = useRouter()
   const money = useMoney()
@@ -87,7 +93,8 @@ export function VenueBrowser({
   if (!ready) return <Splash />
 
   return (
-    <SectionScreen title={title} subtitle={subtitle}>
+    <SectionScreen still={still} title={title} subtitle={subtitle}>
+      {tab && <TablesTabs on={tab} />}
       {/* Columns by the room in rem, so a bigger text size drops to one card
           a row rather than squeezing the names (see Home's tile row). */}
       <div className="@container">

@@ -4,15 +4,15 @@
  * The route around the session review: who it is for, and what it says when
  * there is nothing to show.
  *
- * Three states, and the two that are not the review matter more than they look:
+ * Three states:
  *
- * - **Not a member.** The page still exists and still explains itself, with a
- *   padlock and one text link — the same shape `CoachReport` uses, and the same
- *   reason: you cannot buy what you cannot see, and an app that silently
- *   rearranges itself the day somebody joins is worse product.
- * - **Nothing to review.** Says so, and says what to do about it. A paid screen
- *   that renders nothing is the worst thing on the list and the easiest one to
- *   ship by accident.
+ * - **No membership** (2026-12-21). The summary of every session is free, and
+ *   going through one move by move is free once a UTC day
+ *   (`lib/membership/freeReview`), spent by the tap on Start review. Until
+ *   then this page was a padlock and a line of text, and nobody who saw it
+ *   had ever seen a review.
+ * - **A member.** Every session, as often as they like.
+ * - **Nothing to review.** Says so, and says what to do about it.
  *
  * The entitlement check lives here rather than at the table, where asking would
  * break the rule that nothing in the game loop knows about money
@@ -23,19 +23,22 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Lock } from 'lucide-react'
 import { SectionScreen } from '@/components/menu/SectionScreen'
 import { useRequireProfile } from '@/components/menu/useRequireProfile'
 import { Splash } from '@/components/Splash'
+import { ReviewSummary } from './ReviewSummary'
 import { ReviewTable } from './ReviewTable'
 import { useEntitlement, useMembership } from '@/store/entitlement'
-import { loadReview } from '@/lib/review/session'
+import { loadReview, type ReviewSession } from '@/lib/review/session'
+import { trackOnce } from '@/lib/analytics'
 import { captureRoomView, loadRoomReview } from '@/lib/multiplayer/review'
 import { devMember } from '@/lib/multiplayer/client'
-import { membershipFor } from '@/config/membership'
 import { useRoom } from '@/store/room'
 import { useSlowGames, useSlowGamesLive } from '@/store/slowGames'
 import { useSync } from '@/store/sync'
+import { useProfile } from '@/store/profile'
+import { dailyDateKey } from '@/lib/daily'
+import { freeReviewState } from '@/lib/membership/freeReview'
 import { type OpenedGame, openGame } from '@/lib/games/api'
 
 export function ReviewScreen() {
@@ -100,45 +103,10 @@ function SessionReview({ ready }: { ready: boolean }) {
   // on the answer waits for it.
   if (!ready) return <Splash />
 
-  if (!member) {
-    return (
-      <SectionScreen
-        title="Session review"
-        subtitle="Every hand of the session you just played, back on the felt, with what the price says about the calls you made."
-      >
-        <div className="rounded-2xl border border-foreground/10 bg-foreground/[0.03] p-5">
-          {settled ? (
-            <>
-              <p className="flex items-center gap-2 font-medium">
-                <Lock className="size-4" /> Session review comes with the membership.
-              </p>
-              <p className="mt-2 text-sm text-muted-foreground">
-                The read on each hand as you finish it stays free and always will — this is the same
-                arithmetic, kept for the whole session and laid out hand by hand.{' '}
-                <Link
-                  href={membershipFor('review')}
-                  className="underline underline-offset-2 hover:text-foreground"
-                >
-                  What the membership is
-                </Link>
-                .
-              </p>
-            </>
-          ) : (
-            // Only ever seen by somebody with an account, for as long as their
-            // row takes. A member must not be told this is not theirs before
-            // anybody has asked, so the sentence claims nothing either way.
-            <p className="text-sm text-muted-foreground">Checking your membership…</p>
-          )}
-        </div>
-      </SectionScreen>
-    )
-  }
-
   if (!session || session.hands.length === 0) {
     return (
       <SectionScreen
-        title="Session review"
+        title="Game review"
         subtitle="Every hand of the session you just played, back on the felt."
       >
         <div className="rounded-2xl border border-foreground/10 bg-foreground/[0.03] p-5">
@@ -150,7 +118,7 @@ function SessionReview({ ready }: { ready: boolean }) {
           <p className="mt-2 text-sm text-muted-foreground">
             {room
               ? 'Hands from a multiplayer game are kept on this device as they finish. Once one has been played to the end here, it shows up.'
-              : 'Play a few hands on the ladder, at the Rail or in the Daily, and this fills up. One session is kept at a time — the next table you sit down at replaces it.'}
+              : 'Play a few hands at any Hold’em table and this fills up. One session is kept at a time — the next table you sit down at replaces it.'}
           </p>
           <Link
             href={room ? '/game/multiplayer' : '/game'}
@@ -163,7 +131,10 @@ function SessionReview({ ready }: { ready: boolean }) {
     )
   }
 
-  return <ReviewTable session={session} />
+  // Free for everybody up to the summary; past it, one a day without the
+  // membership. Not gated while the membership answer is still on its way: a
+  // member must not be asked to spend a free one they do not need.
+  return <Review session={session} free={!member && settled} />
 }
 
 /**
@@ -227,5 +198,71 @@ function GameReview({ id }: { id: string }) {
       </SectionScreen>
     )
   }
-  return <ReviewTable session={opened.session} plain={!member} onBack={back} />
+  // Your own game gets the review everybody gets: the summary, and one full
+  // review a day without the membership. Somebody else's is a plain replay
+  // unless you are a member.
+  const theirs = Boolean(opened.session.owner)
+  return (
+    <Review
+      session={opened.session}
+      plain={!member && theirs}
+      free={!member && !theirs}
+      onBack={back}
+    />
+  )
+}
+
+/**
+ * The summary, then the table (Will, 2026-12-19). A review opens on how the
+ * session went (`ReviewSummary`) and goes to the felt from its button, or
+ * from one of the hands it picks out. The plain replay has no review to
+ * summarise, so it opens on the table as it always did.
+ */
+function Review({
+  session,
+  plain = false,
+  free = false,
+  onBack,
+}: {
+  session: ReviewSession
+  plain?: boolean
+  /** No membership: the summary is free, and going through it is one a day. */
+  free?: boolean
+  onBack?: () => void
+}) {
+  // Null: on the summary. A number: on the table, opened at that hand.
+  const [hand, setHand] = useState<number | null>(null)
+  // Back from the felt the summary is drawn finished: it plays in once.
+  const [seen, setSeen] = useState(false)
+  const record = useProfile((s) => s.freeReview)
+  const spend = useProfile((s) => s.spendFreeReview)
+  const today = dailyDateKey()
+  const allowance = free ? freeReviewState(record, today, session.startedAt) : null
+  if (plain) return <ReviewTable session={session} plain onBack={onBack} />
+  if (hand === null) {
+    return (
+      <ReviewSummary
+        session={session}
+        onBack={onBack}
+        allowance={allowance}
+        seen={seen}
+        onStart={(index) => {
+          // Spent here, by the tap, never by opening the page.
+          if (free && !spend(today, session.startedAt)) return
+          trackOnce('review-started')
+          if (allowance === 'ready') trackOnce('free-review-started')
+          setSeen(true)
+          setHand(index)
+        }}
+      />
+    )
+  }
+  return (
+    <ReviewTable
+      session={session}
+      onBack={onBack}
+      startHand={hand}
+      onSummary={() => setHand(null)}
+    />
+  )
 }

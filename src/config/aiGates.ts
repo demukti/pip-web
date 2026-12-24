@@ -112,6 +112,24 @@ export const LINE = {
   checkRaiseRead: 0.15,
 } as const
 
+/**
+ * Betting a hand that is well ahead (`AiExperiment.sureValue`). The value-bet
+ * frequency is a personality number, `0.35 + aggression * 0.55`, whatever the
+ * hand: so the top of the ladder checked the nuts back on the river one time
+ * in four, and the middle one time in three, which is chips left on the table
+ * with nothing bought for them (the Pip Rating's calibration found it,
+ * docs/rating.md, 2026-12-07).
+ *
+ * Past `gate` times a fair share of the pot (0.75 heads-up), the frequency
+ * closes the gap to always by `skill`: all of it when the check would end the
+ * street or it is the river, `early` of it with players still to act on the
+ * flop or turn, where a check can still be a trap.
+ */
+export const SURE_VALUE = {
+  gate: 1.5,
+  early: 0.5,
+} as const
+
 /** How strongly each character habit shows (see `Habit` in ai/policy). */
 export const HABIT = {
   /** Chance the barreler bets a checked turn, whatever it holds. */
@@ -167,6 +185,23 @@ export const OPENING = {
   shareByBehind: [0.42, 0.38, 0.42, 0.26, 0.19, 0.15],
   loosest: 1.5,
   perTightness: 1.65,
+} as const
+
+/**
+ * Opening by the chart (`AiExperiment.chartOpens`). First in from the four
+ * seats the opening chart covers, with `fromBb` big blinds or more behind,
+ * a seat opens exactly the hands the chart the guides teach opens there
+ * (`opensHand` in config/positions) and folds the rest. It is the chart the
+ * Pip Rating grades a first move against (`lib/rating/preflop`), so a seat
+ * that plays it gives nothing away there.
+ *
+ * How often a seat reaches for the chart rises with skill: never at
+ * `fromSkill` or below, always at a skill of 1. Otherwise it opens as it
+ * always has, by `OPENING` scaled down by its tightness.
+ */
+export const CHART_OPENS = {
+  fromBb: 25,
+  fromSkill: 0.7,
 } as const
 
 /**

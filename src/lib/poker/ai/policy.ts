@@ -4,8 +4,10 @@
 // the action is. Pure and deterministic given an RNG.
 
 import {
+  CHART_OPENS,
   HABIT,
   LINE,
+  SURE_VALUE,
   OPENING,
   POSTFLOP_GATE,
   PREFLOP_RANGES,
@@ -13,6 +15,8 @@ import {
   PREFLOP_RAISE_THIN_STRENGTH,
   SEMI_BLUFF,
 } from '@/config/aiGates'
+import { holeKey } from '@/config/handNames'
+import { type SeatId, opensHand, seatById } from '@/config/positions'
 import type { Rng } from '../cards'
 import { legalActions, potSize, type Action, type HandState } from '../engine'
 import { estimateEquity } from '../equity'
@@ -20,7 +24,7 @@ import { holeStrength, preflopPercentile } from '../range'
 import { barrelledEveryStreet, checkRaised, lineOf, preflopAggressor, streetIsUnbet } from './line'
 import { credibility, foldiness, type TableMemory } from './memory'
 import { answerScale, levelShare, openShare, opponentShares, preflopRaises } from './preflopRanges'
-import { pushFoldAction } from './pushFold'
+import { firstInSpot, pushFoldAction } from './pushFold'
 import { opponentRanges, type RangeReads, shareBeaten } from './weightedRange'
 
 /**
@@ -127,7 +131,28 @@ export interface AiExperiment {
    * range as read (`answerScale`), never narrower than the table's.
    */
   threeBetReads?: boolean
+  /**
+   * Bet a hand that is well ahead nearly every time, scaled by skill
+   * (`SURE_VALUE` in config/aiGates), instead of at the personality's value
+   * frequency whatever the hand. Draws nothing extra.
+   */
+  sureValue?: boolean
+  /**
+   * First in and deep, open by the chart the guides teach instead of by
+   * `OPENING` scaled down by tightness, more often the higher the skill
+   * (`CHART_OPENS` in config/aiGates). Hold'em only.
+   */
+  chartOpens?: boolean
+  /**
+   * Read a river bet more sharply (`RangeReads.riverReads`). Its own switch and not
+   * part of `rangeTuning: true`, which older versions play. Needs
+   * `rangeTuning`.
+   */
+  riverReads?: boolean
 }
+
+/** The seats the opening chart covers, by players still to act behind. */
+const CHART_SEAT: Record<number, SeatId> = { 2: 'btn', 3: 'co', 4: 'mp', 5: 'utg' }
 
 /**
  * The parts of `AiExperiment.rangeTuning`. The first round of weighted ranges
@@ -155,7 +180,7 @@ export interface RangeTuning extends RangeReads {
   riverBluffs?: boolean
 }
 
-const ALL_TUNING: Required<RangeTuning> = {
+const ALL_TUNING: RangeTuning = {
   wideReads: true,
   flattenManiacs: true,
   shoveReads: true,
@@ -167,7 +192,8 @@ const ALL_TUNING: Required<RangeTuning> = {
 function rangeTuningOf(experiment: AiExperiment | undefined, state: HandState): RangeTuning {
   const tuning = experiment?.rangeTuning
   if (!tuning || !experiment?.weightedRanges || state.variant !== 'holdem') return {}
-  return tuning === true ? ALL_TUNING : tuning
+  const parts = tuning === true ? ALL_TUNING : tuning
+  return experiment.riverReads ? { ...parts, riverReads: true } : parts
 }
 
 const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n))
@@ -582,7 +608,12 @@ export function decideAction(
     const strongEnoughToLead = preflop
       ? misjudged >= PREFLOP_RAISE_STRENGTH
       : equity > fairShare * leadGate
-    const wantsValue = strongEnoughToLead && roll < 0.35 + profile.aggression * 0.55
+    let valueRate = 0.35 + profile.aggression * 0.55
+    if (profile.experiment?.sureValue && !preflop && equity > fairShare * SURE_VALUE.gate) {
+      const closes = state.street === 'river' || opponents.every((o) => o.hasActed)
+      valueRate += (1 - valueRate) * skill * (closes ? 1 : SURE_VALUE.early)
+    }
+    const wantsValue = strongEnoughToLead && roll < valueRate
     // The bluff ceiling scales with the field for the same reason, and it is the
     // half that was quietly wrong in the other direction: four-handed, "under
     // 0.4" is almost every holding, so the bot fired its full bluff frequency
@@ -692,6 +723,28 @@ export function decideAction(
   }
 
   // --- facing a bet ------------------------------------------------------
+  // Opening by the chart (`chartOpens`): where it has an answer and this seat
+  // reaches for it, the chart decides, ahead of the junk cutoff below, which
+  // mucks some of the suited hands the chart opens from the late seats.
+  const chartSpot =
+    profile.experiment?.chartOpens && skill > CHART_OPENS.fromSkill && legal.canRaise
+      ? firstInSpot(state, player.id)
+      : null
+  const chartSeat =
+    chartSpot && chartSpot.effectiveBb >= CHART_OPENS.fromBb ? CHART_SEAT[chartSpot.behind] : null
+  const chartHand = chartSeat ? holeKey(player.hole) : null
+  if (
+    chartSeat &&
+    chartHand &&
+    rng() < (skill - CHART_OPENS.fromSkill) / (1 - CHART_OPENS.fromSkill)
+  ) {
+    if (!opensHand(seatById(chartSeat), chartHand)) return { type: 'fold' }
+    return {
+      type: 'raise',
+      amount: sizedRaise(state, 0.7, legal.minRaiseTo, legal.maxRaiseTo, rng, sizing),
+    }
+  }
+
   // Muck preflop junk to any bet rather than peel with 2-3 — no price is good
   // enough for a hand a real player never entered the pot with.
   //

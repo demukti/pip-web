@@ -1,7 +1,36 @@
 # Session review & the report
 
-The two coaching surfaces that read more than one hand. Both come with the
-membership; both are counted for everybody.
+The two coaching surfaces that read more than one hand. Both are counted for everybody.
+The report comes with the membership. The review's summary is free for every game, and
+going through a game move by move is free once a day (2026-12-21, below).
+
+## What changed on 2026-12-21
+
+Will, after reading the funnel (340 membership views, 6 presses of Join): a player without
+the membership finished a game with no review button and nothing saying how they had played,
+the review could mark a correct call as a Mistake, it never named the best move, and the
+report was written in words only a poker player knows. Four changes, each described where it
+lives below:
+
+1. **The end of a game shows the count and the button, to everybody.** Good moves, mistakes
+   and blunders, and *Game review* (`ReviewOffer.tsx`, on the single-player end card and a
+   multiplayer room's alike). So do a cash table's "Out of chips" card and both leave
+   dialogs, single-player and multiplayer (`LeaveReview.tsx`), since 2026-12-23.
+   `tests/reviewOffers.test.ts` holds every one of them to it.
+2. **One full review a day is free** (`lib/membership/freeReview`); the summary of every game
+   is free. Members review every game.
+3. **Your own moves are graded on what you could see, and the best move is named**
+   (`lib/review/heroMove`). This replaces the hindsight chip on the player's own moves, a rule
+   Will set on 2026-09-21 and withdrew on this date.
+4. **The report is in plain words, leads with one thing to work on, and shows whether it is
+   improving** (`lib/deepCoach`, `lib/report/focus`). The report's rule that it "never tells
+   you to play more" was relaxed for the progress line.
+
+## What changed on 2026-12-22
+
+**Everybody's moves are graded on what they could see** (Will). Other players' moves had
+stayed on hindsight, so "Mistake" meant two different things on one screen, and a sensible call
+was marked down because you held better. See "Other players' moves, from their own seat".
 
 ## The coaching line, in one table
 
@@ -10,7 +39,8 @@ membership; both are counted for everybody.
 | **Second opinion** | one hand | everybody, free forever | the handover banner (`lib/coach.ts`) |
 | **End-of-run card** | one run | everybody, free forever | the bust/win overlay (`lib/recap.ts`) |
 | **Report teaser** | the report's top finding: its title and sample, nothing else | non-members, when the report has one | the same overlay (`lib/review/teaser.ts`) |
-| **Session review** | one session, hand by hand | members | `/game/review` |
+| **Review summary** | one session: the count of each rating, the hands to open | everybody | `/game/review` |
+| **Game review** | one session, move by move, with the best move | members; everybody else one a day | `/game/review` |
 | **Your report** | every hand you have played | members | `/game/report` (`lib/deepCoach.ts`) |
 
 **The hand is free, the player is paid** (Will, 2026-07-30). That is the whole
@@ -30,6 +60,88 @@ profile.recordReviewHand(reviewed)                                   // the care
 It is fifteen hundred Monte Carlo simulations per priced decision, so doing it
 twice would be doing it twice. `lib/coach.ts` owns that arithmetic and **knows
 nothing about entitlement** — see the note under "the import rule" below.
+
+## Your moves are graded on what you could see
+
+`lib/review/heroMove.ts`. One grade per move of the player's own, built when the hand finishes
+(`appendReviewHand`, `reviewedHand` for rooms) and stored on the hand as `ReviewHand.moves`, so
+the summary's count and the chip on each step are the same numbers. It is the Pip Rating's view
+of the hand (docs/rating.md, "What counts"), a move at a time:
+
+| Move | Graded by | Best move named |
+|---|---|---|
+| A call or a fold facing a bet | the pot's price against the chance to win (`lib/review/grade`) | the other one, when the price says so |
+| The first move before the flop, folded round to you | the opening chart, or the shove chart on a short stack (`lib/rating/preflop`) | raise, fold or all in |
+| Checked to you with a hand well ahead | `lib/rating/value` | bet |
+| Any other bet or raise | ahead even if everybody calls (`scoreAggressive`, lib/coach) is Good | none: a bet that was behind if called needed folds, and the line says "No clear best move" |
+
+**One set of five words everywhere**: Brilliant, Good, Standard, Mistake, Blunder. The summary
+used to count calls and folds as Sharp / Good / Nothing in it / A touch off / Costly while the
+felt used the five above. A call or fold's stored grade maps across (`sharp` is Brilliant,
+`close` is Standard, `slip` is Mistake, `costly` is Blunder); a chart or missed-bet mistake
+under half a big blind is Standard with the better move still named.
+
+**Hindsight is an aside, and only where it disagrees.** "It lost this time, and it was still
+right." "It worked out this time." A fold has its own two.
+
+**There is no solver.** Bet sizes and bluffs get no best move. That is said on the screen.
+
+A hand kept before 2026-12-21 has no `moves`; `heroMovesOf` gives it the calls, folds and first
+moves, which need no simulation.
+
+## Other players' moves, from their own seat
+
+`lib/review/seenMove.ts` (`tests/seenMove.test.ts`). The same graders, the same five words and
+the same best move, for whoever acted.
+
+- **The record keeps only your snapshot, so theirs is rebuilt.** `stateBefore` deals the hand
+  again through the engine from the recorded stacks, cards and moves, and `heroDecision` takes
+  the snapshot from their seat. It checks the chips after every move against the record; a hand
+  that does not match is not graded. Nothing extra is stored, and hands kept since 2026-09-21
+  work too.
+- **Never hindsight as a fallback.** A move that cannot be graded this way gets no chip. That
+  goes for your own as well: one with no stored grade used to fall back to `moveGrade`.
+- **The line says "Doris could see about 78% to win"**, because the seat beside it shows a different
+  number: the chance with every card face up.
+- A bluff that worked is no longer Brilliant. It needed folds, so it is Standard, as yours is.
+- Worked out for the step on screen, with `fastShowdown`, and cached per hand.
+- In a multiplayer game, only a player whose cards were turned over has a view to grade.
+
+## One free review a day
+
+`lib/membership/freeReview.ts` (`tests/freeReview.test.ts`). The record is `profile.freeReview`,
+`{ date, session }` (v38), merged on sync so a spent one stays spent.
+
+- The summary is never gated. *Start review*, or a tap on a picked hand, spends today's.
+- The session it was spent on reopens all day. Another session that day shows its summary and
+  one card: "You’ve had today’s free review. Members review every game."
+- It comes back at midnight UTC, the clock the Daily and the free member table run on.
+- Somebody else's game, opened from their profile, is still a plain replay without the
+  membership.
+- Events: `free-review-started`, `review-limit-seen`, `review-limit-tapped`.
+
+## One thing first: the report's focus
+
+`lib/report/focus.ts` (`tests/reportFocus.test.ts`). The report leads with one finding. When a
+finding becomes the focus, its two counts as they stood are kept on the profile
+(`profile.focus`, v38). The card then shows the same rate counted only over the play since,
+beside the rate before: "Since 21 Dec: 48%, from 71% before." Under `FOCUS_MIN_SAMPLE` (20) it
+says how many more are needed. The focus stays until its finding leaves the report.
+
+## You and a strong player
+
+`lib/report/strongPlayer.ts` (`tests/strongPlayer.test.ts`), a card near the top of the report
+(Will, 2026-12-23). Three numbers beside a strong player's, and one line on what to change for
+each that is off: hands played (20% to 35%), hands raised before the flop (14% to 26%), and bets
+and raises against calls (50% to 72%). The ranges hold what Pip's two hardest tables measure over
+whole tournaments (27% to 30%, 18% to 21%, 67% to 68%) and the usual figures for a solid
+six-handed player.
+
+- **Raises before the flop** are counted from 2026-12-23 (`preRaiseHands` of `preHands`, v40), so
+  that row says how many more hands it needs until it has 60.
+- **The findings agree with it.** "You pick good hands" and "You bet your good hands" are now said
+  only inside a strong player's range. "You fold too often when someone bets" starts at 75%, not
+  62%: the hardest tables fold to 58% to 67%, the big blind included.
 
 ## What counts as a priced decision
 
@@ -92,7 +204,7 @@ the figure wears `≈`.
 
 **Every step is rated, in one place.** The line by the board leads with the
 chip — *Brilliant · Good · Standard · Mistake · Blunder* — then what happened
-and what it was worth. It names whoever made the move, so the chip needs no
+and why, and on a mistake a pill names the best move. It names whoever made the move, so the chip needs no
 second home: a copy on the seat and another above your own cards both said the
 same thing twice. The seats keep their own badge for the one thing the line
 does not carry, which is each player's chance of taking it from here.
@@ -110,8 +222,35 @@ those fields existed shows what it has (`tests/replay.test.ts`).
 opened from the controls or the AppBar. The felt is the screen; a scoreboard
 over it is a second screen fighting the first.
 
+**A read too long for its two lines ends in "See more…"** (`ReadLine`, Will, 2026-12-23), which
+opens all of it in a sheet. The box under the board never grows: that moved the whole table.
+
 Keys: `←`/`→` step, `↑`/`↓` (or `j`/`k`) change hand, `Home`/`End` jump to the
 ends of the hand, space steps forward.
+
+## It opens on a summary
+
+**A review opens on how the session went, not on hand 1** (Will, 2026-12-19). `ReviewSummary`
+(rules in `lib/review/summary.ts`) shows the outcome, the hero's chips hand by hand with a dot
+on each picked hand, the three numbers the hand list has (chips, calls right, big blinds given
+up), a count of the calls and folds on each of the five grades, and the hands worth opening
+first (`highlightsOf`). *Start review* goes to the felt at hand 1; a picked hand opens the felt
+on that hand. Back from the felt returns to the summary.
+
+**The numbers arrive** (Will, 2026-12-22: "it's supposed to be fun"). The badges pop in one after
+another with their counts running up, and the chip line draws itself, each picked hand's dot
+landing as the line passes it. The end-of-run card and the stand-up dialog share it
+(`components/review/Tally.tsx`). It plays once, never on the way back from the felt, holds up no
+button, and is off under reduced motion.
+
+Nothing in it is new arithmetic: the chips are `tallySession`'s and the count is of the grades
+stored with each hand (`heroMovesOf`), so it cannot disagree with the chips on the felt. Since
+2026-12-21 it counts every move of yours that can be graded on what you could see, under the
+five ratings the felt uses.
+
+The plain replay (somebody else's game, opened without the membership) and a shared hand have
+no summary.
+Two events, at most once per tab: `review-summary-seen` and `review-started`.
 
 ## A shared hand is a public review of that hand
 
@@ -131,16 +270,20 @@ highlight reel. So are the report's evidence tokens, which ride in the synced
 profile where a few kilobytes each would add up. Decoding takes both versions,
 and a v2 link with any part of the table malformed is refused whole.
 
-## Grading a move: two questions, two answers
+## Grading a move with the cards face up
+
+Since 2026-12-22 **nobody's chip comes from this**. It decides only the aside, "It lost this
+time, and it was still right." The rest of this section is how that arithmetic works. The blog's
+bluff table (`config/bluffHands.ts`) reads it too.
 
 | | Reads | Grades | Powers |
 |---|---|---|---|
 | `lib/coach.ts` → `lib/review/grade.ts` | only what you could see | your calls and folds | the free read, and the **report** |
-| `lib/review/moveGrade.ts` | every card, face up | **every move, by everybody** | the **review's** chip per step |
+| `lib/review/moveGrade.ts` | every card, face up | **every move, by everybody** | the **review's** aside |
 
-**The review grades bets, and the report never will.** What makes a bet good is
+**This grades bets, and the report never will.** What makes a bet good is
 fold equity — a guess about an opponent — so a module that only knows what was
-visible cannot touch one. The review knows what everyone actually held and what
+visible cannot touch one. This knows what everyone actually held and what
 they actually did, so it can, and the arithmetic has no guess in it:
 
 - **They folded.** The bet won a pot worth only `equity` of it to you, so it
@@ -157,8 +300,7 @@ they actually did, so it can, and the arithmetic has no guess in it:
 
 **Everybody is graded, not just you.** Watching where the table went wrong is
 most of what makes a replay worth stepping through, and each player's price
-comes off the same recorded `committed` maps — nobody needs a snapshot of their
-own.
+comes off the same recorded `committed` maps.
 
 | Verdict | When |
 |---|---|
@@ -226,9 +368,9 @@ Fast and slow multiplayer games have a session review too
 - **Only the cards you saw.** The room server never sends another seat's cards
   unless a showdown turned them over, and the review is built from those same
   views. So it shows your hand and the shown hands, nothing else. Where a live
-  hand is unknown, the seats carry no odds and the move gets no rating
-  (`everyLiveHandKnown` in `lib/review/handState.ts`); your own calls and folds
-  are still priced from what you could see, as solo.
+  hand is unknown, the seats carry no odds (`everyLiveHandKnown` in
+  `lib/review/handState.ts`). A move is rated when its player's own cards are
+  known, from what they could see, as solo.
 - **Kept on this device, as views arrive.** Each finished hand is dealt again
   (`rebuild` in `lib/multiplayer/catchUp.ts`) and written as an ordinary
   `HandRecord` with your seat renamed `hero`. A slow game's view carries its
@@ -239,7 +381,7 @@ Fast and slow multiplayer games have a session review too
   not at all, is still all there.
 - **One review per room on the device**, the last `MAX_ROOM_REVIEWS` rooms, in
   `localStorage` `pip.roomReviews`. Not added to the career report.
-- **Where it is offered:** the end card at the table (members), a finished
+- **Where it is offered:** the end card and the leave dialog at the table (everybody, with the counts), a finished
   game's card in "Your games" (tap → *Session review*), a small button on a game
   in play, and links on the stats page. The page does the member check.
 
@@ -265,15 +407,19 @@ about which way a move went, and "it cost 16 chips" needs no glossary.
 
 ## Which tables are reviewed
 
-`reviewableVenue()` in `config/venues.ts`: the ladder, the Rail, the Daily and
-the freeroll — the four things rule 1 protects — and Hold'em only. Side tables,
-Deep Stack, challenge tables and built tables are out by omission, and the
-non-Hold'em rooms are out because the arithmetic is two-card equity and a
-four-card game graded by it would be confidently wrong.
+`reviewableVenue()` in `config/venues.ts`: **every Hold'em table the Pip Rating prices
+(`ratedVenue`), bar bounty tables, the Welcome Table and the hand-scoring quick games** (Will,
+2026-12-20). That is the ladder, the Rail, the Daily and the freeroll, as before, plus the
+Hold'em side tables, Deep Stack, the challenge tables and built tables.
 
-It is a **list of ids, not a shape test**: a Deep Stack room and a ladder rung
-are the same shape, one is reviewed and one is not, and there is nowhere else
-that difference could be written down.
+Until that date it was a list of four ids, on the ruling that the review is for the game you
+climb. The paid Hold'em tables were priced for the rating all along but never kept, and sitting
+at one threw away the session just finished elsewhere.
+
+Still out: Omaha, Short Deck, Hi-Lo and Draw, because the arithmetic is two-card equity and a
+four-card game graded by it would be confidently wrong; Mystery Card, which hides a card from
+the pricing; and bounty tables, where a call is also a shot at the bounty and the price does
+not know it.
 
 ## Storage
 
@@ -309,9 +455,10 @@ links to `/membership` or imports `config/membership`. The one file in `componen
 that does is `RunRecap.tsx`, for the report teaser above, and it too is handed `member`
 rather than asking (docs/membership.md).
 
-`/game/review` and `/game/report` do the asking, with `useEntitlement()`, and a
-non-member gets a padlock, a plain line and one text link. The page renders; it
-does not vanish (docs/membership.md).
+`/game/review` and `/game/report` do the asking, with `useEntitlement()`. Without the
+membership the report is a padlock, a plain line and one text link (and one free report at 120
+hands); the review is its summary and one full review a day. Since 2026-12-21 the table offers
+the review to everybody, and still never asks who is paying.
 
 ## The import rule, restated
 
@@ -333,7 +480,8 @@ module may take a *type* from the free one and nothing else.
 |---|---|
 | Which tables are reviewed | `reviewableVenue` in `config/venues.ts` (+ `tests/review.test.ts`) |
 | What counts as a mistake, in the report | `lib/review/grade.ts` |
-| What a move was worth, in the review | `lib/review/moveGrade.ts` (+ `tests/moveGrade.test.ts`) |
+| How a move is rated, in the review | `lib/review/heroMove.ts`, and `seenMove.ts` for other seats |
+| When the aside is shown | `lib/review/moveGrade.ts` (+ `tests/moveGrade.test.ts`) |
 | Which hands get picked out | `lib/review/highlights.ts` |
 | What the report says | `lib/deepCoach.ts` (+ `tests/deepCoach.test.ts`) |
 | Where a healthy number sits | `BANDS` in `lib/deepCoach.ts` — the meters draw from it |

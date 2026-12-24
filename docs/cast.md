@@ -30,7 +30,8 @@ Each `Character` in `src/config/cast.ts`:
 - **`only`** — pins a character to specific venues instead: Uncle Ray hosts the
   Kitchen Table; Sable is the Vault's boss; Bev, Dez and Winnie keep the member
   rooms; Maud keeps the Regulars' Table, which a 21-day streak opens (docs/daily-reward.md).
-  Pinned characters never wander.
+  Pinned characters never wander. Fourteen more are pinned to Play Bots (`only: ['bots']`,
+  below), so the ladder's rosters, the Daily's draw and the scalp shelf stay as they were.
 - **`home`** — a local: of the venues in their bands, the only ones they play. A
   room's roster is its locals plus everybody in the band who travels, so a local
   shares the table (unlike `only`) and is a regular like any other, challengeable
@@ -61,7 +62,8 @@ room their hardest band covers — whenever that is harder than the table's own.
 Never when it is softer: `profileFor` takes the harder of the two whole, so no
 blended profile exists and no invitation can discount a table.
 
-That is the whole of it, and it is what the builder is for: Celeste at a
+The screen that built those tables went on 2026-12-23 (Play Bots replaced it, below), so this
+holds only for one left open since. It is what the builder was for: Celeste at a
 100-chip table is the Penthouse's game for a 600-chip prize. Anybody who was
 *drafted* rather than invited still plays the venue's own profile, so a built
 table nobody was invited to is its ladder rung to the object.
@@ -72,6 +74,29 @@ not entered into the draw, because the point of naming somebody is that they
 turn up — then shuffles the venue's roster for the chairs that are left (top-up
 from the wider cast is a safety net, tested). Pass a seeded rng for a
 reproducible table — the Daily Deal does.
+
+### The other exception: Play Bots
+
+At `/game/bots` (Will, 2026-12-23) you pick who sits down: one bot, or up to seven. There is
+no room to set the standard, so **each bot has a skill of their own** (`config/bots.ts`) and
+plays it whoever else is at the table (`Venue.seatAi`, read first by `profileFor`; `tableAi`
+reads the seat's skill there, not the table's). They have no quiet or loud nights: a bot is
+the game its rating was measured on.
+
+- **The roster is 40**: the 26 who roam the ladder and 14 who sit only here, eight of them
+  beginners, because the ladder's softest room starts at about 600. Everyone keeps the
+  `delta` and `habit` their bio describes.
+- **The rating on the card is measured, never typed.** `pnpm rating-calibrate --bots` plays
+  each one heads-up against the Garage's, the Casino's and the Main Event's AI and prints the
+  share of the stake they gave away; `config/bots.ts` holds that share and the scale turns it
+  into the number (see [rating.md](./rating.md)). To move a bot, change its `skill` and measure
+  again. The level (Beginner, Intermediate, Advanced) is read off the rating.
+- **Friendly or for chips.** A friendly game costs nothing and pays nothing. For chips it is a
+  winner-takes-all table at a ladder price, no dearer than the rung that plays as well as the
+  **weakest** bot picked (`stakesFor`), so beginners cannot be played for the Main Event's
+  prize.
+- **Six are free**, some at every level; the rest come with the membership
+  ([membership.md](./membership.md)).
 
 ## Career records
 
@@ -121,7 +146,7 @@ not how well the hand was read:
 
 | Style | What it does |
 |-------|--------------|
-| `shifter` | Plays against its own image. The table's memory of its betting is the read everybody has of it: seen betting a lot, it stops bluffing and bets thinner for value; seen honest, it bluffs and presses its draws. The gears change with what it has just shown. |
+| `shifter` | Plays against its own image. The table's memory of its betting is the read everybody has of it: seen betting a lot, it stops bluffing and bets thinner for value; seen honest, it bluffs and presses its draws. |
 | `threeBettor` | Re-raises an open with far more of the hands it would have called. |
 | `smallBall` | Opens and bets small, and a little more often. |
 | `overbettor` | Bets big on the turn and river, with a slightly stronger value range. |
@@ -131,31 +156,31 @@ Every style is a multiplier that is exactly 1 without it and draws nothing from 
 `rng`, so a seat without one decides what it always did (`tests/line.test.ts` holds
 that, and each style against the same profile without it). A style is held to
 breaking even against its room: measure with `pnpm persona-stats <venue> --table-ai`,
-which seats the AI that venue really plays (the plain run reads the older one, and
-the top of the ladder does not play it).
+which seats the AI that venue really plays.
 
 ## The high tables
 
 Six regulars for five chairs meant every room from the Penthouse to the Main Event
-sat the same faces, and on the AI those rooms play, three of the six could not be
-told from the room's own profile. Since 2026-12-06 there are nineteen, in two kinds:
+sat nearly the same table, and on the AI those rooms play, Ingrid, Kenji and Celeste
+could not be told from the room's own profile. Since 2026-12-07 four more travel the
+high band, each with a style the bio names: Half-Pot Noor (small-ball), Lucan
+(three-bets), Zofia (shifts gears) and Stacks Thabo (overbets). The original six keep
+the dials they always had, so the regulars a player knows play as they always did;
+the variety arrives with new faces rather than by changing old ones.
 
-- **The ones who travel** play all four rooms: the six who always did, unchanged,
-  and seven more with a style or a habit each: Tobias (traps), Rashid (position),
-  Amara (check-raises), Half-Pot Noor (small-ball), Lucan (three-bets), Zofia
-  (shifts) and Stacks Thabo (overbets). The Main Event seats only these thirteen:
-  seven you can tell apart by how they play, six by how many hands they play. Over
-  sixty thousand hands every win rate was within about twenty big blinds a hundred
-  of even, and which of them was ahead changed from run to run.
-- **The locals** play one or two rooms: Odile at the Penthouse, Anneliese and
-  Isolde at the Penthouse and Monte Carlo, Yevgenia at Monte Carlo, Cormac and
-  Henrik in Vegas. A room's soft spot is a local, never somebody who travels.
+Difficulty did not move: over 400 tournaments a room the same proxy player won 260
+of 1,600 before and 244 after (`pnpm sim penthouse montecarlo vegas mainevent --cast
+--n 400`), inside the noise of about 21 either way. Vegas, the one room that moved
+on that seed, was 187 of 1,200 before and 177 after over three seeds.
 
-Difficulty did not move: over 400 tournaments a room the same proxy player won 220
-of 1,600 before and 222 after (`pnpm sim penthouse montecarlo vegas mainevent --cast`).
-The original six keep the dials they always had, and some of them still play alike
-(Ingrid sits on the room's own profile); among nineteen that is two or three
-quiet players in a varied room, where among six it was the room.
+The fork keeps five more (2026-12-24), for the habits the mid tables have and the
+top rooms otherwise lack: Tobias (traps), Rashid (position) and Amara
+(check-raises) travel, and two are locals (`home`): Odile, who calls, at the
+Penthouse, and Anneliese, who barrels, at the Penthouse and Monte Carlo. A room's
+soft spot is a local, never somebody who travels, so the Main Event seats nobody
+soft. Fifteen in all. Not yet measured on the AI those rooms now play: the fork's
+earlier figures were for nineteen players (`pnpm persona-stats <venue> --table-ai`,
+`pnpm sim penthouse montecarlo vegas mainevent --cast`).
 
 ## The challenge line
 
@@ -179,18 +204,19 @@ invitations nobody can ever accept.
 - No long-term progression or grudges — tendencies are observed, not scripted arcs.
   A nightly form changes how much, never which way.
 - No dialogue *at* the player mid-hand; talk never interrupts a decision.
-- **No character is inventory.** You cannot buy one, collect one, or unlock one
-  individually, and there is no roster to complete.
+- **No character is sold on their own.** You cannot buy one or collect one, and there is no
+  roster to complete. The membership opens everybody at Play Bots at once (Will, 2026-12-23);
+  nobody has a price, and a locked face says only that it comes with the membership.
 
   This used to read "no paid or unlockable characters", and three of them now live
-  behind the membership — Bev, Dez and Winnie keep the member rooms. The line has been
-  corrected rather than quietly reinterpreted. **The distinction that survives, and the
-  one that matters:** what the membership sells is a *room*, and a room has regulars the
-  way every other room does. Nobody is priced, listed or sold, and no free player's
-  collection gets longer because they exist — they are pinned, so `challengeable`
-  excludes them and the scalp shelf still reads `0 of 22`. `tests/challenge.test.ts`
-  pins that number, and if a future member character is not pinned **the fix is to pin
-  them, not to raise the 22**. See [membership.md](./membership.md).
+  behind the membership — Bev, Dez and Winnie keep the member rooms. Then it said the
+  membership sells a *room* and never a face, and Play Bots is a list of faces, so it was
+  reworded again rather than quietly reinterpreted. **What survives both times:** no free
+  player's collection gets longer because a member character exists. They are pinned, so
+  `challengeable` excludes them, and every regular a free player could meet before is still
+  met free, on the ladder and as a challenger. `tests/challenge.test.ts` pins the scalp
+  count, and if a future member character is not pinned **the fix is to pin them, not to
+  raise the number**. See [membership.md](./membership.md).
 
 ## Where to make changes
 
@@ -198,6 +224,7 @@ invitations nobody can ever accept.
 |-----------------|------|
 | Add/rewrite a character, bio, lines | `src/config/cast.ts` (+ `tests/cast.test.ts` and `tests/challenge.test.ts` coverage holds) |
 | Where a character plays | `bands` / `only` on the character |
+| Who is at Play Bots, how well they play, who is free | `BOTS` in `src/config/bots.ts`, then `pnpm rating-calibrate --bots` |
 | A character's habit | `habit` on the character; sizes in `HABIT` (`config/aiGates.ts`) |
 | How far a form leans, how often | `FORM_SCALE` / `FORM_WEIGHTS` in `src/config/cast.ts` (keep the weighted scale at 1; `tests/castForm.test.ts`) |
 | Talk frequency / moments | `maybeTalk` + call sites in `src/store/game.ts` |

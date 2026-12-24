@@ -19,6 +19,7 @@ import {
   readFacts,
   readStreak,
   render,
+  renderAccountWelcome,
   sameSecret,
   snapshotOf,
   streakAtRisk,
@@ -202,6 +203,7 @@ test('the week is the difference from the last snapshot', (t) => {
     label: 'This week',
     played: { hands: 140, tournaments: 6, wins: 2 },
     rollChange: 2_400,
+    ratingChange: null,
   })
 })
 
@@ -270,7 +272,7 @@ test('the summary says only what it can read', (t) => {
     unsubscribeUrl,
   })
   t.regex(later.text, /This week: 1 hand, 1 tournament, 0 wins\./)
-  t.regex(later.text, /Your Roll went down 100 chips\./)
+  t.regex(later.text, /Your Roll: 12,400 chips, down 100 chips\./)
   t.regex(later.text, /Streak: 3 days\./)
 })
 
@@ -361,6 +363,20 @@ test('send-emails claims the day before it sends, and only sends what it claimed
   t.regex(send, /batch\.filter\(\(d\) => claimed\.has\(d\.row\.user_id\)\)/)
   t.regex(send, /'Idempotency-Key': key/)
   t.regex(send, /headers: listUnsubscribeHeaders\(/, 'an email without one-click unsubscribe')
+})
+
+test('the account welcome is claimed before it is sent, and taken back if it is not', (t) => {
+  const send = code('supabase/functions/send-emails/index.ts')
+  const body = send.slice(send.indexOf('async function sendAccountWelcomes('))
+  const claimAt = body.indexOf(".from('account_welcomes')")
+  const sendAt = body.indexOf('await sendBatch(')
+  t.true(claimAt > 0 && sendAt > claimAt, 'sent before the row that stops a second one')
+  t.regex(body, /ignoreDuplicates: true/, 'two runs at once could both claim an account')
+  t.regex(body, /allowed\.filter\(\(a\) => tokens\.has\(a\.user_id\)\)/)
+  t.true(body.indexOf('.delete()') > sendAt, 'a failed send keeps its claim, so it never retries')
+  t.regex(body, /headers: listUnsubscribeHeaders\(/, 'an email without one-click unsubscribe')
+  // One email a day in all: whoever got it today is passed over for the rest.
+  t.regex(send, /if \(welcomed\.has\(row\.user_id\)\) continue/)
 })
 
 test('unsubscribe can only switch email off', (t) => {
@@ -473,4 +489,126 @@ test('the day after a streak ends, one email offers day 1', (t) => {
   const email = render({ kind: 'reminder', now: at(WED, 18), facts: lapsed, prefs, unsubscribeUrl })
   t.is(email.subject, 'Start a new streak today')
   t.regex(email.text, /Your 9-day streak ended at midnight/)
+})
+
+// --- the account welcome ----------------------------------------------------
+
+test('the account welcome says the account exists, and sells nothing', (t) => {
+  const url = 'https://playpip.io/unsubscribe?token=abc'
+  const email = renderAccountWelcome(url)
+  t.is(email.subject, 'Your Pip account is ready')
+  // It is the one email sent without being asked for, so it says so and
+  // carries the way to refuse anything further.
+  t.regex(email.text, /only email you will get unless you ask for more/)
+  t.true(email.text.includes(`Unsubscribe: ${url}`))
+  t.true(email.html.includes(url))
+  t.regex(email.text, /to make sure nothing else is ever sent/)
+  // An account notice, not a pitch: nothing about the membership or a price.
+  for (const body of [email.text, email.html]) {
+    t.notRegex(body, /member|£|\$|price|upgrade|offer/i)
+  }
+  // The other emails' foot points at switches this player has not turned on.
+  t.notRegex(email.text, /turn it off in Pip/)
+  t.deepEqual(renderAccountWelcome(url), email, 'same link, same bytes')
+})
+
+test('the opted-in emails keep their own foot', (t) => {
+  const email = render({
+    kind: 'welcome',
+    now: new Date('2026-12-21T10:00:00Z'),
+    facts: null,
+    prefs: { weekly_digest: true, daily_reminder: true, digest_snapshot: null },
+    unsubscribeUrl: 'https://playpip.io/unsubscribe?token=abc',
+  })
+  t.regex(email.text, /Or turn it off in Pip, under Settings → Notifications\./)
+  t.regex(email.html, /Unsubscribe<\/a>, or turn it off in Pip under Settings → Notifications\./)
+})
+
+// --- the Monday summary, rewritten 2026-12-20 --------------------------------
+
+const lastMonday = new Date('2026-10-05T09:05:00Z')
+
+test('the summary leads with the rating, its move and the place on the board', (t) => {
+  const before = snapshotOf(facts({ rating: { value: 1380, place: null, of: null } }), lastMonday)
+  const email = render({
+    kind: 'digest',
+    now: at(MON, 9),
+    facts: facts({
+      counters: { hands: 540, tournaments: 42, wins: 7 },
+      rating: { value: 1412, place: 14, of: 212 },
+    }),
+    prefs: { ...prefs, digest_snapshot: before },
+    unsubscribeUrl,
+  })
+  t.regex(email.text, /Your Pip Rating: 1,412, up 32 this week\./)
+  t.regex(email.text, /You are 14th of 212 on the leaderboard\./)
+  t.true(
+    email.text.indexOf('Your Pip Rating') < email.text.indexOf('Your Roll'),
+    'the Roll leads again',
+  )
+  // Hidden, flagged or provisional: the rating is said, the place is not.
+  const offBoard = render({
+    kind: 'digest',
+    now: at(MON, 9),
+    facts: facts({ rating: { value: 1412, place: null, of: null } }),
+    prefs,
+    unsubscribeUrl,
+  })
+  t.regex(offBoard.text, /Your Pip Rating: 1,412\./)
+  t.notRegex(offBoard.text, /leaderboard/)
+  // No rating read, no rating line.
+  t.notRegex(
+    render({ kind: 'digest', now: at(MON, 9), facts: facts(), prefs, unsubscribeUrl }).text,
+    /Rating/,
+  )
+})
+
+test('a member with games kept this week is sent to review them', (t) => {
+  const member = render({
+    kind: 'digest',
+    now: at(MON, 9),
+    facts: facts({ member: true, gamesToReview: 3 }),
+    prefs,
+    unsubscribeUrl,
+  })
+  t.regex(member.text, /3 games from this week are ready to review\./)
+  t.regex(member.text, /Review your week: https:\/\/playpip\.io\/game\/games/)
+  // Not a member: the same count says nothing, and the button stays the Daily.
+  const free = render({
+    kind: 'digest',
+    now: at(MON, 9),
+    facts: facts({ member: false, gamesToReview: 3 }),
+    prefs,
+    unsubscribeUrl,
+  })
+  t.notRegex(free.text, /review/i)
+  t.regex(free.text, /Play today's Daily/)
+})
+
+test('a quiet week is said once, in a sentence, and not sent again', (t) => {
+  const same = facts()
+  const played = snapshotOf(same, lastMonday)
+  const quiet = render({
+    kind: 'digest',
+    now: at(MON, 9),
+    facts: same,
+    prefs: { ...prefs, digest_snapshot: played },
+    unsubscribeUrl,
+  })
+  t.regex(quiet.text, /You did not play this week\. Everything is where you left it\./)
+  t.notRegex(quiet.text, /no hands played/)
+  t.regex(quiet.subject, /^Today's Daily is #\d+$/)
+
+  // That summary stores a quiet snapshot; the Monday after, still nothing played.
+  const stored = snapshotOf(same, at(MON, 9), played)
+  t.true(stored.quiet)
+  const next = new Date('2026-10-19T09:05:00Z')
+  t.is(dueKind(row({ digest_snapshot: stored, daily_reminder: false }), same, next), null)
+  // One hand since, and the summary is back.
+  const back = facts({
+    counters: { hands: (same.counters?.hands ?? 0) + 1, tournaments: 40, wins: 6 },
+  })
+  t.is(dueKind(row({ digest_snapshot: stored, daily_reminder: false }), back, next), 'digest')
+  // A week with play in it is never stored as quiet.
+  t.false(snapshotOf(back, next, stored).quiet)
 })

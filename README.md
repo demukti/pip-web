@@ -67,11 +67,11 @@ only, no pop-ups, no fake felt.
   membership's. Every written guide stays free.
 - **More than Hold'em** (membership) — Pot-Limit Omaha, Short Deck, Omaha Hi-Lo,
   Five-Card Draw and blackjack. Same engine, genuinely different games.
-- **Build your own table** — seats, stakes, stack depth, blind speed, bounty, and
-  which regulars sit down. The opposition still comes from the buy-in, so you
-  can't build yourself an easy game.
+- **Play Bots** — forty opponents from beginner to advanced, each showing the rating they
+  play at. Take one on, or fill a table. Six are free; members get the rest, and set the
+  stacks, blinds and bounties.
 - **Yours, locally, and on every device if you want** — your profile, Roll (bankroll),
-  rank, collection, and style live in localStorage (versioned, exportable), and play
+  rating, collection, and style live in localStorage (versioned, exportable), and play
   needs no account at all. A free account is an email and a password with nothing to
   confirm, and it carries all of it to every device you sign in on (see
   [sync](docs/sync.md)).
@@ -99,9 +99,9 @@ lessons, every written guide, the odds calculator, and the read on every hand yo
 None of it is ever metered.
 
 There is also an optional **membership** (£5.99/mo or £49/yr) that adds more to
-play: every side table and member room, the games that aren't Hold'em, build-your-own-table,
+play: every side table and member room, the games that aren't Hold'em, every bot,
 the rest of the drills and practice packs, Lessons with Webb from Level 2, a report on
-your own play across every hand, the session review, and spectating after you bust. It's a real fence and we'd
+your own play across every hand, the game review past one free a day, and spectating after you bust. It's a real fence and we'd
 rather call it one than pretend otherwise. One member game a day is free without joining:
 any one poker table on the side tables shelf. **It is not pay-to-win.** Nobody at a
 table sees another player's Roll, the only leaderboard is the Pip Rating (how well you decide,
@@ -153,7 +153,7 @@ Full documentation lives in [`docs/`](docs/README.md):
 |-----|--------------|
 | [architecture.md](docs/architecture.md) | Stack, layout, data flow, design decisions |
 | [poker-engine.md](docs/poker-engine.md) | The pure engine: rules, evaluation, equity, AI |
-| [game-flow.md](docs/game-flow.md) | The tournament loop, economy, ranks, the freeroll, the Daily Deal |
+| [game-flow.md](docs/game-flow.md) | The tournament loop, economy, the freeroll, the Daily Deal |
 | [cast.md](docs/cast.md) | The cast — Pip's troupe of opponents, career reads, table talk |
 | [venues.md](docs/venues.md) | The venue ladder and venue art |
 | [awards.md](docs/awards.md) | Collectible "special chips" — the set, triggers, visuals |

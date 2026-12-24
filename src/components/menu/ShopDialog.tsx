@@ -74,7 +74,10 @@ const earned = (item: ShopItem) => item.streakDay !== undefined
 
 /** The rows of one kind that belong on the open shelf. */
 const openShelf = (kind: ShopItem['kind']) =>
-  SHOP_ITEMS.filter((item) => item.kind === kind && !item.membersOnly && !earned(item))
+  SHOP_ITEMS.filter(
+    // A gift is never stock: it was handed out, and is worn from Style.
+    (item) => item.kind === kind && !item.membersOnly && !earned(item) && item.gift === undefined,
+  )
 
 const SHELVES: readonly { id: ShelfId; label: string; items: readonly ShopItem[] }[] = [
   {
@@ -135,7 +138,10 @@ export function ShopDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      {/* `data-page`: on a phone the shop is the whole screen, not a box with a
+          margin round it (globals.css). */}
       <DialogContent
+        data-page
         className={cn(ROOMY_DIALOG, 'gap-0 overflow-hidden p-0')}
         showCloseButton={false}
       >
@@ -440,6 +446,22 @@ function TileStatus({
   )
 }
 
+/** A finish as a small table: its cloth in its own rail. */
+export function FinishDisc({ id }: { id: string | null }) {
+  const finish = tableFinishById(id)
+  return (
+    <span
+      className={cn('block h-11 w-16 rounded-[50%] p-[3px]', !finish?.rail && 'bg-table-rail')}
+      style={{ background: finish?.rail }}
+    >
+      <span
+        className="block size-full rounded-[50%] shadow-inner shadow-black/40"
+        style={{ background: clothOf(finish?.swatch) }}
+      />
+    </span>
+  )
+}
+
 /** The small picture on a tile — also Home's picture of the item being saved for. */
 export function ShopItemArt({ item }: { item: ShopItem }) {
   const avatar = useProfile((s) => s.avatar)
@@ -449,12 +471,7 @@ export function ShopItemArt({ item }: { item: ShopItem }) {
     case 'face':
       return <SuitRow face={item.id} className="text-lg" />
     case 'finish':
-      return (
-        <span
-          className="block h-11 w-16 rounded-[50%] shadow-inner shadow-black/40 ring-[3px] ring-table-rail"
-          style={{ background: clothOf(item.swatch) }}
-        />
-      )
+      return <FinishDisc id={item.id} />
     case 'ring': {
       const ring = avatarRingById(item.id)
       return (
@@ -501,7 +518,7 @@ export function clothOf(swatch: string | undefined, accent = '#7a7a7a'): string 
  */
 function Stage({ item, accent }: { item: ShopItem; accent: string }) {
   const equippedFinish = useProfile((s) => s.tableFinish)
-  const swatch = item.kind === 'finish' ? item.swatch : tableFinishById(equippedFinish)?.swatch
+  const finish = tableFinishById(item.kind === 'finish' ? item.id : equippedFinish)
   return (
     <div
       className="relative isolate h-36 overflow-hidden rounded-3xl bg-background sm:h-56 md:h-full md:min-h-72"
@@ -515,6 +532,7 @@ function Stage({ item, accent }: { item: ShopItem; accent: string }) {
         className="absolute top-[42%] left-1/2 aspect-[2/1] w-[150%] -translate-x-1/2 rounded-[50%] p-3 md:top-[46%] md:w-[190%]"
         style={{
           background:
+            finish?.rail ??
             'linear-gradient(to bottom, var(--color-table-rail-edge), var(--color-table-rail) 30%, var(--color-table-shade))',
           boxShadow:
             '0 40px 80px -30px var(--color-table-shade), inset 0 1px 0 color-mix(in oklab, var(--foreground) 12%, transparent)',
@@ -523,7 +541,7 @@ function Stage({ item, accent }: { item: ShopItem; accent: string }) {
         <div
           className="size-full rounded-[50%]"
           style={{
-            background: clothOf(swatch, accent),
+            background: clothOf(finish?.swatch, accent),
             boxShadow:
               'inset 0 0 0 1px color-mix(in oklab, var(--color-table-shade) 60%, transparent), inset 0 14px 40px color-mix(in oklab, var(--color-table-shade) 65%, transparent)',
           }}

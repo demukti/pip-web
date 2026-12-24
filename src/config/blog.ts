@@ -21,6 +21,13 @@ export interface BlogPost {
 /** Newest first — the index renders this order as-is. */
 export const BLOG_POSTS: BlogPost[] = [
   {
+    slug: 'the-12-days-of-chip-mas',
+    title: 'The 12 Days of Chip-mas: twelve days of extra chips, and three things to keep',
+    description:
+      'From 25 December to 5 January, claiming your daily chips on Pip pays extra, and the rewards grow as the days go on. Reward 6 is a Candy Cane ring, reward 11 a Tree flair and reward 12 a Santa flair, all kept for good and none of them for sale. What each day pays, and what a missed day costs.',
+    date: '2026-12-18',
+  },
+  {
     slug: 'the-regulars-table',
     title: 'The one table on Pip you cannot buy a seat at',
     description: `Play a hand or claim your daily chips ${STREAK_TABLE_DAY} days in a row and the Regulars’ Table opens, with Maud, who plays nowhere else. What a streak hands over, what happens when you miss a day, and why none of it is for sale.`,
@@ -30,7 +37,7 @@ export const BLOG_POSTS: BlogPost[] = [
     slug: 'grading-a-bluff',
     title: 'Why a bluff that works can outgrade a value bet',
     description:
-      'The same bet on the same flop, played four times: with nothing or with top pair, folded to or called. Pip’s hand review turns every card face up and grades each one, and the best grade goes to the worst cards. The arithmetic, why the Pip Rating will not grade a bet, and what the review cannot see in a room with friends.',
+      'The same bet on the same flop, played four times: with nothing or with top pair, folded to or called. Pip’s hand review turns every card face up and grades each one, and the best grade goes to the worst cards. The arithmetic, why the Pip Rating will not grade a bluff, and what the review cannot see in a room with friends.',
     date: '2026-11-30',
   },
   {
@@ -43,7 +50,7 @@ export const BLOG_POSTS: BlogPost[] = [
   {
     slug: 'pip-rating-grades-decisions',
     title: 'A poker rating that ignores whether you won the hand',
-    description: `The Pip Rating grades each call, fold and opening move on the cards you could see, so a bad beat costs nothing. ${ANCHOR_RATING.toLocaleString('en-GB')} gives away ${ANCHOR_LOSS * 100}% of what was at stake, and every halving is ${STEP} points. Calling everything and folding everything both rate about 400. What the server checks, and what it cannot.`,
+    description: `The Pip Rating grades each call, fold and opening move on the cards you could see, so a bad beat costs nothing. ${ANCHOR_RATING.toLocaleString('en-GB')} gives away ${ANCHOR_LOSS * 100}% of what was at stake, and every halving is ${STEP} points. Calling everything, or folding to every bet, rates near the bottom of the scale. What the server checks, and what it cannot.`,
     date: '2026-11-05',
   },
   {

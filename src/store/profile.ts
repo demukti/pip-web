@@ -12,6 +12,7 @@ import { STARTING_ROLL } from '@/config/venues'
 import { DEFAULT_CARD_BACK, nearestCardBack } from '@/config/cardBacks'
 import { DEALER_BUTTONS, DEFAULT_SOUND_PACK } from '@/config/cosmetics'
 import type { BlackjackSession } from '@/lib/blackjack/session'
+import type { BotTableSpec } from '@/config/bots'
 import type { CustomTableSpec } from '@/config/customTable'
 import { STARTING_RATING, nextRating } from '@/lib/drills/rating'
 import { type RatingPoint, appendRatingPoint, seedRatingHistory } from '@/lib/drills/history'
@@ -25,10 +26,14 @@ import { type PlayStreak, emptyStreak, recordPlay, streakFromDaily } from '@/lib
 import { dailyDateKey } from '@/lib/daily'
 import { spendTaste, type TasteRecord, type TasteTarget } from '@/lib/membership/taste'
 import { type FreeReportRecord, openFreeReport } from '@/lib/membership/freeReport'
+import { type FreeReviewRecord, spendFreeReview } from '@/lib/membership/freeReview'
+import type { FocusRecord } from '@/lib/report/focus'
 import { type QuickBests, type QuickRounds, recordBest, spendFreeRound } from '@/lib/quick/rounds'
 import { deepRead } from '@/lib/deepCoach'
 import { claimable, rewardFor, yourTable, type Reward, type RewardRecord } from '@/lib/dailyReward'
-import { endedLoans, lend, type Loans } from '@/lib/loans'
+import { recordChipmas, withChipmas, type ChipmasRecord } from '@/lib/chipmas'
+import { endedLoans, lend, onLoan, type Loans } from '@/lib/loans'
+import { INCLUDED_ITEM_IDS } from '@/config/shop'
 import { DEFAULT_PLAYER_NAME } from '@/lib/newPlayer'
 import {
   emptyRating,
@@ -148,7 +153,7 @@ export interface DailyRecord {
   place: number | null
   /** Hands the run lasted. */
   hands: number
-  /** The tier it was played at (config/venues `dailyFor`); absent before tiers. */
+  /** The tier it was played at (config/venues `dailyOn`); absent before tiers, and a Roll title before 2026-12-23. */
   tier?: string
 }
 
@@ -159,7 +164,7 @@ export interface ProfileState {
   avatar: AvatarSpec | null
   /** The Roll — your bankroll, and your table stack in the cash game. */
   roll: number
-  /** Highest Roll ever reached — drives your rank/title. */
+  /** Highest Roll ever reached: the Roll's milestone chips (lib/awards). */
   peakRoll: number
   stats: LifetimeStats
   /** The Roll sampled at tournament results and cash-outs (drives the stats graph). */
@@ -267,6 +272,8 @@ export interface ProfileState {
    * a hand-edited blob is a refusal rather than a 40-seat table.
    */
   customTable: CustomTableSpec | null
+  /** Who was last picked at Play Bots, and what for. Re-checked like the built table. */
+  botTable: BotTableSpec | null
 
   /**
    * An open blackjack session: the chips in front of you and the table you sat
@@ -301,6 +308,19 @@ export interface ProfileState {
    */
   freeReport: FreeReportRecord | null
   /**
+   * Today's free full review, once spent: the UTC day and the session it
+   * opened (lib/membership/freeReview). Client-written like `taste`, and fine
+   * for the same reason: editing it gets somebody a review they could have
+   * had tomorrow, never the membership.
+   */
+  freeReview: FreeReviewRecord | null
+  /**
+   * The report's one thing to work on: which finding, since when, and the
+   * counts as they stood then, so progress since can be counted
+   * (lib/report/focus).
+   */
+  focus: FocusRecord | null
+  /**
    * Quick games: the UTC day each one's free round was last spent
    * (lib/quick/rounds). Client-written like `taste`, and for the same reason
    * that is fine: editing it gets somebody a round they could have had
@@ -320,6 +340,11 @@ export interface ProfileState {
    * Client-written, like the Roll it pays into.
    */
   dailyReward: RewardRecord | null
+  /**
+   * The 12 Days of Chip-mas: how many of its rewards have been claimed, and
+   * which year's (lib/chipmas). Null until the first one.
+   */
+  chipmas: ChipmasRecord | null
 
   createProfile: (name: string, avatar: AvatarSpec) => void
   setName: (name: string) => void
@@ -331,8 +356,8 @@ export interface ProfileState {
   grantAwards: (ids: string[]) => void
   setCameFromFreeroll: (value: boolean) => void
   dismissGettingStarted: () => void
-  /** Remember the table they just built. */
-  setCustomTable: (spec: CustomTableSpec) => void
+  /** Remember the bots they just sat down with. */
+  setBotTable: (spec: BotTableSpec) => void
   setBlackjack: (session: BlackjackSession | null) => void
   /** Fold a hand's observed tendencies into each character's career record. */
   mergeCastStats: (deltas: Record<string, Partial<SeatStats>>) => void
@@ -374,6 +399,11 @@ export interface ProfileState {
    * by now (bought it, or the membership includes it).
    */
   endLoans: (today: string, keeps: (id: string) => boolean) => void
+  /**
+   * Take off what the membership includes, for a player who is not a member.
+   * A taster on loan today stays on until its loan ends.
+   */
+  takeOffIncluded: (today: string) => void
   setDealerButton: (id: string) => void
   setSoundPack: (id: string) => void
   /** Sitting down at today's Daily — marks it played immediately. */
@@ -409,6 +439,13 @@ export interface ProfileState {
    * ready (or is already open today), false once used or with nothing in it.
    */
   openFreeReport: (today: string) => boolean
+  /**
+   * Spend today's free review on this session (its `startedAt`). True if it is
+   * open on it, now or already; false if today's went on another session.
+   */
+  spendFreeReview: (today: string, session: number) => boolean
+  /** Keep the report's focus (lib/report/focus). */
+  setFocus: (focus: FocusRecord | null) => void
   /** Spend today's free round of a quick game. False if it was already spent today. */
   spendQuickRound: (id: string, today: string) => boolean
   /**
@@ -435,7 +472,26 @@ export interface ProfileState {
 /** The dealer button everybody starts with — free, and the one already on the table. */
 const DEFAULT_DEALER_BUTTON = DEALER_BUTTONS[0].id
 
-export const PERSIST_VERSION = 36
+type Worn = Pick<
+  ProfileState,
+  'avatarRing' | 'flair' | 'tableFinish' | 'cardBack' | 'deckFace' | 'dealerButton' | 'soundPack'
+>
+
+/** Every worn thing `gone` says must come off, put back to the plain one. */
+export function plainWhere(s: Worn, gone: (id: string) => boolean): Partial<Worn> {
+  const off = (id: string | null) => id !== null && gone(id)
+  return {
+    ...(off(s.avatarRing) ? { avatarRing: null } : {}),
+    ...(off(s.flair) ? { flair: null } : {}),
+    ...(off(s.tableFinish) ? { tableFinish: null } : {}),
+    ...(off(s.cardBack) ? { cardBack: DEFAULT_CARD_BACK.id } : {}),
+    ...(off(s.deckFace) ? { deckFace: 'classic' } : {}),
+    ...(off(s.dealerButton) ? { dealerButton: DEFAULT_DEALER_BUTTON } : {}),
+    ...(off(s.soundPack) ? { soundPack: DEFAULT_SOUND_PACK.id } : {}),
+  }
+}
+
+export const PERSIST_VERSION = 42
 const PERSIST_KEY = 'pip.profile'
 
 /** A kind you have never answered a spot from. */
@@ -488,14 +544,18 @@ export const useProfile = create<ProfileState>()(
       drills: {},
       escrow: null,
       customTable: null,
+      botTable: null,
       reviewStats: emptyReviewStats(),
       blackjack: null,
       taste: null,
       freeReport: null,
+      freeReview: null,
+      focus: null,
       quickRounds: {},
       quickBests: {},
       rating: emptyRating(),
       dailyReward: null,
+      chipmas: null,
 
       createProfile: (name, avatar) => {
         // Activation — the one moment a visitor becomes a player. Anonymous.
@@ -531,7 +591,7 @@ export const useProfile = create<ProfileState>()(
         }),
       setCameFromFreeroll: (value) => set({ cameFromFreeroll: value }),
       dismissGettingStarted: () => set({ gettingStartedDismissed: true }),
-      setCustomTable: (spec) => set({ customTable: spec }),
+      setBotTable: (spec) => set({ botTable: spec }),
       setBlackjack: (session) => set({ blackjack: session }),
       mergeCastStats: (deltas) =>
         set((s) => {
@@ -601,7 +661,7 @@ export const useProfile = create<ProfileState>()(
       setHaptics: (value) => set({ haptics: value }),
       buyItem: (id, price) =>
         set((s) => {
-          // Spending never moves peakRoll — rank is about winnings, not thrift.
+          // Spending never moves peakRoll: it is about winnings, not thrift.
           if (s.owned.includes(id) || s.roll < price) return s
           return {
             owned: [...s.owned, id],
@@ -623,17 +683,19 @@ export const useProfile = create<ProfileState>()(
             Object.entries(s.loans ?? {}).filter(([id]) => !ended.includes(id)),
           )
           // Whatever of theirs is still on comes off, back to the plain one.
-          const gone = (id: string | null) => id !== null && ended.includes(id) && !keeps(id)
           return {
             loans,
-            ...(gone(s.avatarRing) ? { avatarRing: null } : {}),
-            ...(gone(s.flair) ? { flair: null } : {}),
-            ...(gone(s.tableFinish) ? { tableFinish: null } : {}),
-            ...(gone(s.cardBack) ? { cardBack: DEFAULT_CARD_BACK.id } : {}),
-            ...(gone(s.deckFace) ? { deckFace: 'classic' } : {}),
-            ...(gone(s.dealerButton) ? { dealerButton: DEFAULT_DEALER_BUTTON } : {}),
-            ...(gone(s.soundPack) ? { soundPack: DEFAULT_SOUND_PACK.id } : {}),
+            ...plainWhere(s, (id) => ended.includes(id) && !keeps(id)),
           }
+        }),
+      takeOffIncluded: (today) =>
+        set((s) => {
+          const off = plainWhere(
+            s,
+            (id) =>
+              INCLUDED_ITEM_IDS.has(id) && !s.owned.includes(id) && !onLoan(s.loans, id, today),
+          )
+          return Object.keys(off).length === 0 ? s : off
         }),
       setDealerButton: (id) => set({ dealerButton: id }),
       // The pack is applied to the engine by whoever sets it (the Style picker)
@@ -727,6 +789,13 @@ export const useProfile = create<ProfileState>()(
         if (next !== s.freeReport) set({ freeReport: next })
         return true
       },
+      spendFreeReview: (today, session) => {
+        const next = spendFreeReview(get().freeReview, today, session)
+        if (!next) return false
+        if (next !== get().freeReview) set({ freeReview: next })
+        return true
+      },
+      setFocus: (focus) => set({ focus }),
       spendQuickRound: (id, today) => {
         const next = spendFreeRound(get().quickRounds, id, today)
         if (!next) return false
@@ -744,21 +813,31 @@ export const useProfile = create<ProfileState>()(
         const s = get()
         if (!claimable(s.dailyReward, today)) return null
         const streak = recordPlay(s.streak ?? emptyStreak(), today)
-        const due = rewardFor(streak.current, yourTable(s.venueRecords).buyIn, member, s.owned)
+        const buyIn = yourTable(s.venueRecords).buyIn
+        // During the 12 Days of Chip-mas the claim pays that day's extra too.
+        const due = withChipmas(
+          rewardFor(streak.current, buyIn, member, s.owned),
+          s.chipmas,
+          today,
+          buyIn,
+          member,
+        )
         // A pick day: the one chosen, or the first on offer if none was.
         const chosen =
           due.choices.length > 0 ? (due.choices.find((c) => c.id === pick) ?? due.choices[0]) : null
         const reward = chosen ? { ...due, unlock: chosen, choices: [] } : due
         // A taster is lent, not given: it never goes into `owned`.
         const lent = reward.unlock?.loanDays && reward.unlock.item ? reward.unlock : null
-        const gift =
-          reward.unlock && !lent && !s.owned.includes(reward.unlock.id) ? reward.unlock.id : null
-        // A gift, not winnings: the Roll goes up and the peak (rank) does not.
+        const gifts = [!lent ? reward.unlock?.id : undefined, reward.chipmas?.gift?.id].filter(
+          (id): id is string => id !== undefined && !s.owned.includes(id),
+        )
+        // A gift, not winnings: the Roll goes up and the peak does not.
         set({
           dailyReward: { lastClaim: today },
+          chipmas: recordChipmas(s.chipmas, today),
           streak,
           roll: s.roll + reward.chips,
-          ...(gift ? { owned: [...s.owned, gift] } : {}),
+          ...(gifts.length > 0 ? { owned: [...s.owned, ...gifts] } : {}),
           ...(lent?.item && lent.loanDays
             ? { loans: lend(s.loans, lent.item.id, today, lent.loanDays) }
             : {}),
@@ -806,14 +885,18 @@ export const useProfile = create<ProfileState>()(
           drills: {},
           escrow: null,
           customTable: null,
+          botTable: null,
           reviewStats: emptyReviewStats(),
           blackjack: null,
           taste: null,
           freeReport: null,
+          freeReview: null,
+          focus: null,
           quickRounds: {},
           quickBests: {},
           rating: emptyRating(),
           dailyReward: null,
+          chipmas: null,
         }),
     }),
     {
@@ -1037,6 +1120,54 @@ export function migrateProfile(persisted: unknown, fromVersion: number): Profile
       ]),
     )
     s.savingFor ??= null
+  }
+  // v36 → v37: the 12 Days of Chip-mas (lib/chipmas). None claimed.
+  if (fromVersion < 37) s.chipmas = null
+  // v37 → v38: the daily free review (lib/membership/freeReview). Never spent.
+  // The same version: the report's focus (lib/report/focus). None set.
+  if (fromVersion < 38) {
+    s.freeReview = null
+    s.focus = null
+  }
+  // v38 → v39: the Pip Rating's third scale (docs/rating.md → "The scale, v3"):
+  // a halving of what you give away is 600 points, not 350, so the numbers
+  // read like a chess rating. The play behind it (`core`) carries over; the
+  // peak, the graph and today's start were numbers on the old scale, so they
+  // start again, as they did at v32.
+  if (fromVersion < 39) {
+    s.rating = { ...parseRating(s.rating), peak: null, history: [], dayStart: null }
+  }
+  // v40 → v41: Play Bots remembers who you picked. Nobody has picked anybody yet.
+  if (fromVersion < 41) s.botTable = null
+  // v41 → v42: the table builder became the table settings at Play Bots. The last
+  // table built, if somebody was invited to it, is carried over as the last picks.
+  // Its price is offered again only if those bots play for it (`stakeFor`).
+  if (fromVersion < 42 && !s.botTable && s.customTable?.castIds?.length) {
+    const { castIds, buyIn, depth, handsPerLevel, bounty } = s.customTable
+    s.botTable = {
+      botIds: castIds,
+      friendly: false,
+      buyIn,
+      rules: {
+        depth,
+        // The builder's middle speed is the standard one here, whatever the price.
+        handsPerLevel: handsPerLevel === 9 ? 0 : handsPerLevel,
+        // It offered a quarter of the buy-in or half of that, rounded down.
+        bounty: bounty === 0 ? 0 : bounty * 5 > buyIn ? 1 / 4 : 1 / 8,
+      },
+    }
+  }
+  // v39 → v40: raises before the flop, counted once a hand (lib/reads), for the
+  // report's comparison with a strong player. Nothing counted so far says which
+  // hands were raised, so both counters start at zero.
+  if (fromVersion < 40) {
+    s.tendencies = fillSeatStats(s.tendencies)
+    s.castRecords = Object.fromEntries(
+      Object.entries(s.castRecords ?? {}).map(([id, record]) => [
+        id,
+        { ...record, stats: fillSeatStats(record.stats) },
+      ]),
+    )
   }
   return s
 }

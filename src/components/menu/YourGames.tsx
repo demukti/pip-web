@@ -1,7 +1,7 @@
 'use client'
 
-// "Your games" on Home: every slow game you are in, as a small table, your
-// move first. A row you scroll sideways on a phone, a grid on a wider screen.
+// "Your games" on Home: every slow game you are in, and any live room you
+// opened and left waiting for players, as a small table, your move first. A row you scroll sideways on a phone, a grid on a wider screen.
 // Absent until you have one.
 
 import { useState } from 'react'
@@ -114,7 +114,7 @@ export function YourGames({ delay = 0, className }: { delay?: number; className?
               className="flex items-center justify-center gap-2 rounded-2xl bg-primary py-3 font-semibold text-primary-foreground transition hover:bg-primary/90"
             >
               <History className="size-4" />
-              Session review
+              Game review
             </button>
             <button
               type="button"

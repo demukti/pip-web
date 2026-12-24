@@ -37,7 +37,7 @@ missing, not a nag.
 
 ## The set (101 chips)
 
-### Venue chips — one per rung, earned by **winning** the venue (10)
+### Venue chips — one per rung and the Invitational, earned by **winning** the venue (11)
 
 | id | Chip | Earned by |
 |----|------|-----------|
@@ -87,14 +87,14 @@ The Seven Deuce). Detection reuses `nicknameKeyFor` from `handNames`, so the
 whisper you see when dealt the hand and the chip you earn for winning with it
 are always the same set.
 
-### Scalp chips: beat a challenger heads-up (35)
+### Scalp chips: beat a challenger heads-up (31)
 
 | id | Chip | Earned by |
 |----|------|-----------|
 | `scalp-doris` … `scalp-sal` | The character's name (violet) | Win the challenge duel against them |
 
 One chip per **challengeable** cast member, generated from `CHALLENGEABLE_CAST` in
-`src/lib/challenge.ts` so the collection tracks the cast one-to-one. That list is 35 (22 until the high tables grew, 2026-12-06),
+`src/lib/challenge.ts` so the collection tracks the cast one-to-one. That list is 31 (22 until four high-table regulars joined, 2026-12-07, and the fork kept five more, 2026-12-24),
 not the cast's 25: Uncle Ray, Pearl and Sable are pinned to a venue and never appear
 as challengers, so giving them a chip would make the collection impossible to finish.
 
@@ -107,13 +107,13 @@ earned, rather than 22 hollow outlines. Every other section shows its gaps becau
 gap is the goal; here the gap is a cast you haven't met, and 22 ghosts appearing on the
 first challenge win reads as a broken shelf.
 
-### Journey chips — the story of the grind (9)
+### Journey chips — the story of the grind (12)
 
 | id | Chip | Earned by |
 |----|------|-----------|
 | `journey-first` | "First Pot" | Win your first pot |
 | `journey-kitchen` | "Back From Broke" | Win the Kitchen Table freeroll, then **win any ladder venue** before going broke again |
-| `journey-regular` / `journey-shark` / `journey-pro` / `journey-legend` | Rank chips | Reach that rank (`peakRoll`) |
+| `journey-regular` / `journey-shark` / `journey-pro` / `journey-legend` / `journey-roll-10m` / `journey-roll-100m` / `journey-roll-1b` | Roll milestones | Reach a Roll of 1,000 / 10,000 / 100,000 / 1M / 10M / 100M / 1B chips (`peakRoll`, `ROLL_MILESTONES`). Named by amount since 2026-12-23, when they stopped being the Roll's rank titles; the Stats page's Roll card shows the ones earned and the next |
 | `journey-scalps-5` / `journey-scalps-13` / `journey-scalps-all` | Scalp rungs | Beat 5, 13, and every challenger |
 
 The top scalp rung's threshold is the collection's *size*, not a literal 22, so a 23rd
@@ -130,7 +130,7 @@ All triggers are observable at two seams — no engine changes:
 
 - **`finishHand()`** in `store/game.ts` already knows: winners, `result.evaluations`
   (hand names), payouts, survivors, hero's hole cards, and the venue → hand chips +
-  venue chips + nickname chips + rank chips (from the just-updated `peakRoll`).
+  venue chips + nickname chips + Roll milestone chips (from the just-updated `peakRoll`).
 - "Back From Broke" uses one persisted flag (`cameFromFreeroll`): set on a Kitchen
   Table win, consumed when the comeback chip is earned, and cleared if you bust back
   below the Garage buy-in first.

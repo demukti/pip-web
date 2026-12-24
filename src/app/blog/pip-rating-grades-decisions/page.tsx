@@ -3,13 +3,15 @@ import Link from 'next/link'
 import { Correction, LegalPage, Section, Src } from '@/components/marketing/LegalPage'
 import { BLOG_POSTS, formatPostDate, postMetadata } from '@/config/blog'
 import { membershipFor } from '@/config/membership'
+import { OPEN_COST, OPEN_FROM_BB, SHOVE_UP_TO_BB } from '@/lib/rating/preflop'
+import { VALUE } from '@/lib/rating/value'
 import {
   ANCHOR_LOSS,
   ANCHOR_RATING,
   DECAY,
   EXPERIENCE_CAPS,
   FLAG_AFTER,
-  IMPLAUSIBLE_RATING,
+  IMPLAUSIBLE_LOSS,
   LOSS_CAP_BB,
   MAX_CHANGE_PER_SUBMIT,
   MAX_DECISIONS_PER_HOUR,
@@ -43,6 +45,45 @@ export default function PipRatingPost() {
       subtitle={formatPostDate(post.date)}
       back={{ href: '/blog', label: 'All posts' }}
     >
+      <Correction date="23 December 2026">
+        <p>
+          Since 23 December the rating also grades a limp where neither chart reaches: between{' '}
+          {SHOVE_UP_TO_BB} and {OPEN_FROM_BB} big blinds, and from the small blind with more than{' '}
+          {SHOVE_UP_TO_BB}. Between the charts a limp costs what it does deeper. From the small
+          blind, limping a strong hand costs {OPEN_COST.limpSmallBlind} of a big blind, and{' '}
+          {OPEN_COST.limpSmallBlindPremium} with jacks or better or ace-king; anything weaker is not
+          graded. We measured what a limp gives up in each spot before charging for it. Folds there
+          are still free. The line below naming only the two charts was true when it went up.
+        </p>
+      </Correction>
+
+      <Correction date="21 December 2026">
+        <p>
+          The scale was redrawn on 21 December so that it reads like a chess rating: every halving
+          of what you give away is now {STEP} points, and the bands moved with it. The scale, the
+          bands and the limits on this page come from the code, so they show the new numbers. The
+          scripted players do not: every rating quoted for them below, and in the note under this
+          one, is on the scale of the day it was written. Measured again on 21 December and put on
+          the new scale, calling every bet sits at the floor of 100, the best player we could script
+          rates about 1,630 to 2,170, and the regulars at The Main Event, who now open by the same
+          chart the rating grades, rate about 2,500. Everybody's number moved once; the play behind
+          it carried over.
+        </p>
+      </Correction>
+
+      <Correction date="7 December 2026">
+        <p>
+          Since 7 December the rating grades one kind of bet. When it is checked to you after the
+          flop and your hand has a {pct(VALUE.ahead)} chance or better against what they can hold, a
+          bet costs nothing and a check costs a share of the pot, up to {pct(VALUE.share)} of it
+          with a hand that cannot lose. Bluffs, and any other bet, are still not graded, for the
+          reason below. With this counted, the best player we could script rated about 1,470 to
+          1,670 in a run on 7 December, because it checks a hand that far ahead about a third of the
+          time. The lines below saying the rating grades no bet after the flop, and putting that
+          player at 1,670 to 2,160, were true when they went up.
+        </p>
+      </Correction>
+
       <Correction date="27 November 2026">
         <p>
           Since 27 November multiplayer Hold’em counts too: rooms with friends, open tables and slow
@@ -147,9 +188,9 @@ export default function PipRatingPost() {
           than trusting the number your device sends. It refuses decisions that cost more than they
           could, hands less than two seconds apart, hands it has already counted, and more than
           {n(MAX_DECISIONS_PER_HOUR)} decisions an hour. Once you are rated, one batch of hands
-          moves you at most {MAX_CHANGE_PER_SUBMIT} points. And a record of {n(IMPLAUSIBLE_RATING)}{' '}
-          or better after {FLAG_AFTER} decisions comes off the leaderboard until a person has looked
-          at it.
+          moves you at most {MAX_CHANGE_PER_SUBMIT} points. And a record that gives away less than{' '}
+          {pct(IMPLAUSIBLE_LOSS)} of the stake after {FLAG_AFTER} decisions comes off the
+          leaderboard until a person has looked at it.
         </p>
         <p>
           Someone patient enough can still beat that. If it becomes a problem, the fix is to rate

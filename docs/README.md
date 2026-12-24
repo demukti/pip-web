@@ -17,7 +17,7 @@ cosmetics, multiplayer); see [brand.md](./brand.md).
 |-----|--------------|
 | [architecture.md](./architecture.md) | Stack, directory layout, data-flow, key design decisions |
 | [poker-engine.md](./poker-engine.md) | The pure, tested poker engine (cards, hand eval, pots, betting, equity, AI) |
-| [game-flow.md](./game-flow.md) | Runtime orchestration: the game store, the tournament loop, the economy, ranks, the freeroll |
+| [game-flow.md](./game-flow.md) | Runtime orchestration: the game store, the tournament loop, the economy, the freeroll |
 | [brand.md](./brand.md) | The Pip brand — name, voice, positioning |
 | [cast.md](./cast.md) | The cast — Pip's troupe of opponents, career reads, table talk |
 | [awards.md](./awards.md) | Collectible "special chips" awards — the set, triggers, visuals |
@@ -25,6 +25,7 @@ cosmetics, multiplayer); see [brand.md](./brand.md).
 | [review.md](./review.md) | Session review and the report — the coaching that reads more than one hand |
 | [games.md](./games.md) | Game history: every game kept on the account, on profiles, free to go through, reviewed for members |
 | [social.md](./social.md) | Friends, public profiles, blocking and reporting, challenges and invites, the inbox |
+| [admin.md](./admin.md) | The admin panel: Team Pip's numbers, where each comes from, and the secrets it needs |
 | [rating.md](./rating.md) | The Pip Rating and the public leaderboard: the maths, the anti-cheat checks, how to go live |
 | [membership.md](./membership.md) | What is paid and what is free, the gate, and the rules tests enforce |
 | [multiplayer.md](./multiplayer.md) | Private rooms and quick match: the room server, the authority model, camera and mic, and the runbook to switch it on |
@@ -53,7 +54,7 @@ If you change how it *looks*, you stay in components + theme tokens.
 ## Status & scope
 
 - **In scope / built:** onboarding, avatar creator (Shuffle for everyone; members build theirs feature by feature), the Roll + venue ladder,
-  full Hold'em vs AI, sit-and-go tournaments with a bankroll/rank economy + selectable currency, live equity, sound, motion, theming,
+  full Hold'em vs AI, sit-and-go tournaments with a bankroll economy + selectable currency, live equity, sound, motion, theming,
   card-back customization, an installable offline PWA, profile backup/transfer with no
   account (file / copyable code / scan-to-phone QR), an optional account for
   cross-device sync ([sync.md](./sync.md)), and multiplayer: private rooms with a code

@@ -20,7 +20,9 @@
  * The kinds of decision a rating is made of: a call or a fold facing a bet, by
  * street, and the first move when it folds round to you before the flop, graded
  * off the opening chart (`preflop-open`) or, at 15 big blinds or fewer, the
- * shove chart (`preflop-shove`). See src/lib/rating/preflop.ts.
+ * shove chart (`preflop-shove`). See src/lib/rating/preflop.ts. And, by street
+ * after the flop, betting or checking a hand well ahead when it is checked to
+ * you (`flop-value` … `river-value`). See src/lib/rating/value.ts.
  */
 export const RATING_KINDS = [
   'preflop-call',
@@ -33,6 +35,9 @@ export const RATING_KINDS = [
   'river-fold',
   'preflop-open',
   'preflop-shove',
+  'flop-value',
+  'turn-value',
+  'river-value',
 ] as const
 
 export type RatingKind = (typeof RATING_KINDS)[number]
@@ -56,11 +61,11 @@ export const STAKE_CAP_BB = 200
 
 /**
  * How fast old decisions fade. Each new decision multiplies the weight of every
- * one before it by this, so the last ~300 carry most of the rating (the
+ * one before it by this, so the last ~600 carry most of the rating (the
  * effective window is `1 / (1 - DECAY)` decisions) and a player who has got
  * better is not held to last month.
  */
-export const DECAY = 1 - 1 / 300
+export const DECAY = 1 - 1 / 600
 
 /**
  * Where a new player starts: the share a sound beginner gives away, which the
@@ -90,13 +95,15 @@ export const RATING_CEILING = 3000
  *
  * So `ANCHOR_RATING` is a player who gives away `ANCHOR_LOSS` of what is at
  * stake, and every halving of that is `STEP` points. The numbers are measured
- * (`pnpm rating-calibrate`, docs/rating.md), and set so that 2000 sits above
- * the strongest proxy Pip has: like 2000 in chess, most players never get
- * there.
+ * (`pnpm rating-calibrate`, docs/rating.md), and set to read like a chess
+ * rating (the third scale, 2026-12-21): under 1000 is a beginner, the middle
+ * of the ladder's regulars sit from 1000 to 1500, the top rungs' from 1500 to
+ * 2500 (Vegas's about 2200, The Main Event's about 2500), and 3000 is play
+ * that all but never disagrees with the grader.
  */
 export const ANCHOR_RATING = 1000
 export const ANCHOR_LOSS = 0.025
-export const STEP = 350
+export const STEP = 600
 
 export function ratingFromLoss(loss: number): number {
   if (!Number.isFinite(loss) || loss <= 0) return RATING_CEILING
@@ -193,9 +200,9 @@ export function lossOf(core: RatingCore): number {
  * so the number catches up the moment the cap lifts.
  */
 export const EXPERIENCE_CAPS: readonly { before: number; cap: number }[] = [
-  { before: 300, cap: 1599 },
+  { before: 300, cap: 1499 },
   { before: 1_000, cap: 1999 },
-  { before: 2_500, cap: 2399 },
+  { before: 2_500, cap: 2499 },
 ]
 
 /** The highest rating `decisions` rated decisions can show. */
@@ -272,6 +279,21 @@ export const CLOCK_SKEW_MS = 120_000
 /** How old a hand may be when it arrives. A device offline for a week still counts. */
 export const MAX_HAND_AGE_MS = 14 * 24 * 60 * 60 * 1000
 
+/**
+ * A device clock further than this from the server's is taken as wrong, and
+ * every hand's time is moved by the difference (`sentAt` against the server's
+ * clock). Without it a clock a few minutes fast has every hand refused as
+ * `from-the-future`, for good.
+ */
+export const CLOCK_FIX_MS = 30_000
+
+/**
+ * How many counted hands the server remembers by their finish time, so a hand
+ * from a second device that finished before the newest one counted can still
+ * count, once. Anything older than the oldest remembered is taken as counted.
+ */
+export const REMEMBERED_HANDS = 500
+
 /** Submissions no closer together than this. */
 export const MIN_SUBMIT_GAP_MS = 15_000
 
@@ -279,16 +301,16 @@ export const MIN_SUBMIT_GAP_MS = 15_000
 export const MAX_DECISIONS_PER_HOUR = 900
 
 /** Once established, the most one submission may move the rating, either way. */
-export const MAX_CHANGE_PER_SUBMIT = 60
+export const MAX_CHANGE_PER_SUBMIT = 100
 
 /**
- * Below this share given away (what 2600 is), over at least `FLAG_AFTER`
- * decisions, a record is better than any player Pip has measured: the best
- * proxy rates about 2150 at its best table (docs/rating.md). It is flagged:
- * kept, rated, and left off the leaderboard until somebody looks at it.
+ * Below this share given away, over at least `FLAG_AFTER` decisions, a record
+ * is better than any player Pip has measured: The Main Event's regulars give
+ * away four times as much (docs/rating.md). It is flagged: kept, rated, and
+ * left off the leaderboard until somebody looks at it. The line is a share,
+ * not a rating, because it sits past the top of the scale: 3000 is 0.25%.
  */
-export const IMPLAUSIBLE_RATING = 2600
-export const IMPLAUSIBLE_LOSS = lossForRating(IMPLAUSIBLE_RATING)
+export const IMPLAUSIBLE_LOSS = 0.00105
 export const FLAG_AFTER = 200
 
 export type Rejection =
@@ -312,26 +334,54 @@ export type Rejection =
  * Check a submission's shape and timing. Pure: `lastHandAt` is the last hand
  * the server counted for this player (0 for none), `now` the server's clock.
  * Any failure rejects the whole submission, so a client cannot slip a bad hand
- * in among good ones. A well-formed hand at or before `lastHandAt` is left out
- * rather than refused: another device has counted past it (a tab closed before
- * its last send), and refusing would cost the newer hands sent with it. Only a
- * submission with nothing newer is `already-counted`.
+ * in among good ones. A well-formed hand that has been counted is left out
+ * rather than refused: refusing would cost the newer hands sent with it. Only
+ * a submission with nothing new is `already-counted`.
+ *
+ * What has been counted (`seen`): every hand at or before `floor`, and every
+ * finish time in `recent`. With neither given, that is everything at or before
+ * `lastHandAt`. With them, a hand another device played before the newest one
+ * counted still counts, once (`REMEMBERED_HANDS`).
+ *
+ * `shift` is added to every hand's time first: the correction for a device
+ * clock that is wrong (`CLOCK_FIX_MS`). A corrected time moves a little with
+ * the network, so a corrected hand within `MIN_HAND_GAP_MS` of a counted one
+ * is taken as that hand. A hand sent again carries the same time from the
+ * device, whatever the correction, so a time in `sent` (the device's own times
+ * for what was counted) is counted too, and `sent` comes back for the next.
  */
 export function validateHands(
   input: unknown,
   lastHandAt: number,
   now: number,
-): { ok: true; hands: SubmittedHand[] } | { ok: false; reason: Rejection } {
+  seen: {
+    floor?: number
+    recent?: readonly number[]
+    sent?: readonly number[]
+    shift?: number
+  } = {},
+): { ok: true; hands: SubmittedHand[]; sent: number[] } | { ok: false; reason: Rejection } {
+  const floor = seen.floor ?? lastHandAt
+  const recent = seen.recent ?? []
+  const shift = seen.shift ?? 0
+  const near = shift === 0 ? 0 : MIN_HAND_GAP_MS
+  const sentBefore = new Set(seen.sent ?? [])
+  const counted = (at: number, sentAt: number) =>
+    at <= floor ||
+    sentBefore.has(sentAt) ||
+    recent.some((r) => (near === 0 ? r === at : Math.abs(r - at) < near))
   if (!Array.isArray(input)) return { ok: false, reason: 'not-a-list' }
   if (input.length === 0) return { ok: false, reason: 'empty' }
   if (input.length > MAX_HANDS_PER_SUBMIT) return { ok: false, reason: 'too-many-hands' }
   const hands: SubmittedHand[] = []
-  let previous = lastHandAt
+  const sent: number[] = []
+  let previous = 0
   for (const raw of input) {
     if (!raw || typeof raw !== 'object') return { ok: false, reason: 'bad-hand' }
-    const { at, decisions } = raw as { at?: unknown; decisions?: unknown }
-    if (typeof at !== 'number' || !Number.isFinite(at) || !Array.isArray(decisions))
+    const { at: sentAt, decisions } = raw as { at?: unknown; decisions?: unknown }
+    if (typeof sentAt !== 'number' || !Number.isFinite(sentAt) || !Array.isArray(decisions))
       return { ok: false, reason: 'bad-hand' }
+    const at = sentAt + shift
     if (decisions.length === 0 || decisions.length > MAX_DECISIONS_PER_HAND)
       return { ok: false, reason: 'too-many-decisions' }
     if (at > now + CLOCK_SKEW_MS) return { ok: false, reason: 'from-the-future' }
@@ -354,14 +404,18 @@ export function validateHands(
         return { ok: false, reason: 'bad-loss' }
       out.push({ kind, loss, stake })
     }
-    if (at <= lastHandAt) continue
+    if (counted(at, sentAt)) continue
     if (at <= previous && hands.length > 0) return { ok: false, reason: 'out-of-order' }
-    if (previous > 0 && at - previous < MIN_HAND_GAP_MS) return { ok: false, reason: 'too-fast' }
+    // The gap from the hand before: the one before it here, or the newest one
+    // counted when this hand is newer than that.
+    const before = hands.length > 0 ? previous : at > lastHandAt ? lastHandAt : 0
+    if (before > 0 && at - before < MIN_HAND_GAP_MS) return { ok: false, reason: 'too-fast' }
     hands.push({ at, decisions: out })
+    sent.push(sentAt)
     previous = at
   }
   if (hands.length === 0) return { ok: false, reason: 'already-counted' }
-  return { ok: true, hands }
+  return { ok: true, hands, sent }
 }
 
 /**
@@ -448,7 +502,18 @@ export function parseCore(value: unknown): RatingCore {
 /** What the server keeps per player, privately (`rating_state`). */
 export interface ServerState {
   core: RatingCore
+  /** The newest hand counted, by its finish time. */
   lastHandAt: number
+  /** Every hand at or before this is taken as counted. */
+  floorAt: number
+  /** Finish times of the last `REMEMBERED_HANDS` hands counted, oldest first. */
+  recent: number[]
+  /**
+   * The same hands' times as the device sent them, before any clock correction,
+   * the last `REMEMBERED_HANDS` of them. A hand sent again matches here even
+   * when the correction moved between sends.
+   */
+  sent: number[]
   lastSubmitAt: number | null
   hourStart: number | null
   hourDecisions: number
@@ -465,10 +530,34 @@ export interface PublicNumbers {
   flagged: boolean
 }
 
+/**
+ * `rating_state.counted` as stored: `{ at, sent }`, or a bare list of finish
+ * times from before `sent` was kept (no device times then, so a resend is
+ * matched by finish time alone, as it was). Anything else is nothing remembered.
+ */
+export function parseCounted(value: unknown): { recent: number[]; sent: number[] } {
+  const times = (v: unknown) =>
+    Array.isArray(v) ? v.map(Number).filter((n) => Number.isFinite(n)) : []
+  if (Array.isArray(value)) return { recent: times(value), sent: [] }
+  if (value && typeof value === 'object') {
+    const { at, sent } = value as { at?: unknown; sent?: unknown }
+    return { recent: times(at), sent: times(sent) }
+  }
+  return { recent: [], sent: [] }
+}
+
+/** What `rating_state.counted` stores, read back by `parseCounted`. */
+export function storedCounted(state: ServerState): { at: number[]; sent: number[] } {
+  return { at: state.recent, sent: state.sent }
+}
+
 export function freshState(): ServerState {
   return {
     core: emptyCore(),
     lastHandAt: 0,
+    floorAt: 0,
+    recent: [],
+    sent: [],
     lastSubmitAt: null,
     hourStart: null,
     hourDecisions: 0,
@@ -504,6 +593,10 @@ export const RETRYABLE: readonly Rejection[] = ['too-soon', 'hourly-limit']
  * timing checks: the server saw them played, and they finish at their own
  * pace beside whatever the device is sending. An empty client list with served
  * hands waiting counts just those.
+ *
+ * `sentAt` is the device's clock as it sent this. Further than `CLOCK_FIX_MS`
+ * from `now`, the device's clock is wrong and its hands' times are corrected
+ * by the difference before anything is checked.
  */
 export function decideSubmission(
   input: unknown,
@@ -511,6 +604,7 @@ export function decideSubmission(
   row: PublicNumbers | null,
   now: number,
   served: readonly SubmittedHand[] = [],
+  sentAt?: number,
 ):
   | { ok: false; reason: Rejection; state: ServerState }
   | { ok: true; state: ServerState; numbers: PublicNumbers; clamped: boolean } {
@@ -520,8 +614,15 @@ export function decideSubmission(
     return { ok: false, reason: 'too-soon', state }
 
   let sent: SubmittedHand[] = []
+  let sentTimes: number[] = []
   if (fromClient) {
-    const checked = validateHands(input, state.lastHandAt, now)
+    const skew = typeof sentAt === 'number' && Number.isFinite(sentAt) ? now - sentAt : 0
+    const checked = validateHands(input, state.lastHandAt, now, {
+      floor: state.floorAt,
+      recent: state.recent,
+      sent: state.sent,
+      shift: Math.abs(skew) > CLOCK_FIX_MS ? skew : 0,
+    })
     if (!checked.ok) {
       return {
         ok: false,
@@ -530,6 +631,7 @@ export function decideSubmission(
       }
     }
     sent = checked.hands
+    sentTimes = checked.sent
   }
 
   const inHour = state.hourStart !== null && now - state.hourStart < HOUR
@@ -537,12 +639,23 @@ export function decideSubmission(
   if (hourDecisions > MAX_DECISIONS_PER_HOUR) return { ok: false, reason: 'hourly-limit', state }
 
   const { core, rating, clamped } = applySubmission(state.core, [...served, ...sent])
+  // Remember what was counted; what falls off the end raises the floor.
+  const all = [...state.recent, ...sent.map((h) => h.at)].sort((a, b) => a - b)
+  const dropped = all.length - REMEMBERED_HANDS
+  const recent = dropped > 0 ? all.slice(dropped) : all
+  const floorAt = dropped > 0 ? Math.max(state.floorAt, all[dropped - 1]) : state.floorAt
+  const sentKept = [...state.sent, ...sentTimes].slice(-REMEMBERED_HANDS)
   const week = weekStartOf(now)
   const before = row?.rating ?? ratingOf(state.core)
   const numbers: PublicNumbers = {
     rating,
     // The peak is an established rating's best; a provisional number is not one.
-    peak: isProvisional(core.decisions) ? (row?.peak ?? rating) : Math.max(row?.peak ?? 0, rating),
+    // Until then the column just follows the rating, and the peak starts from
+    // the first established number rather than from anything before it.
+    peak:
+      row && !isProvisional(state.core.decisions) && !isProvisional(core.decisions)
+        ? Math.max(row.peak, rating)
+        : rating,
     ratedDecisions: core.decisions,
     weekStart: week,
     weekStartRating: row && row.weekStart === week ? row.weekStartRating : before,
@@ -555,7 +668,10 @@ export function decideSubmission(
     numbers,
     state: {
       core,
-      lastHandAt: sent.length > 0 ? sent[sent.length - 1].at : state.lastHandAt,
+      lastHandAt: Math.max(state.lastHandAt, ...sent.map((h) => h.at)),
+      floorAt,
+      recent,
+      sent: sentKept,
       lastSubmitAt: fromClient ? now : state.lastSubmitAt,
       hourStart: inHour ? state.hourStart : now,
       hourDecisions,

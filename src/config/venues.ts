@@ -4,9 +4,16 @@
 // winner takes the prize. Bust and you're out.
 
 import { type MembersOnly, featureForFamily, membershipFor } from '@/config/membership'
-import { rankFor, rankIndex } from '@/config/ranks'
 import type { AiProfile } from '@/lib/poker/ai/policy'
 import type { Variant } from '@/lib/poker/handEval'
+import {
+  type BandName,
+  RATING_BANDS,
+  type RatingCore,
+  bandProgress,
+  isProvisional,
+  ratingOf,
+} from '@/lib/rating'
 
 /** Format tag shown on the venue card (side tables). */
 export type VenueFormat = 'turbo' | 'hyper' | 'deep' | 'duel' | 'bounty'
@@ -45,6 +52,19 @@ export function venueTag(venue: Venue): string | null {
   return venue.format ? FORMAT_LABELS[venue.format] : null
 }
 
+/**
+ * How a table at Play Bots differs from its price's own (config/bots.ts). Kept on
+ * the venue so an unfinished game can be put back exactly as it was dealt.
+ */
+export interface TableRules {
+  /** Starting stack, as a multiple of the usual one. */
+  depth: number
+  /** Hands per blind level, or 0 for the price's own pace. */
+  handsPerLevel: number
+  /** What a knockout pays, as a share of the buy-in. Funded out of the prize. */
+  bounty: number
+}
+
 export interface Venue extends MembersOnly {
   id: string
   name: string
@@ -81,10 +101,12 @@ export interface Venue extends MembersOnly {
    * `profile.owned` once earned (lib/dailyReward). `refuseSitDown` checks it.
    */
   streakUnlock?: string
+  /** Opens only once this venue has been won. `refuseSitDown` checks it. */
+  requiresWin?: string
   /** The Welcome Table: a new player's first game, played once (onboarding). */
   welcome?: boolean
-  /** The Daily's tier, named after the rank that plays it (`dailyFor`). */
-  dailyTier?: string
+  /** The Daily's tier: the rating band that plays it (`dailyFor`). */
+  dailyTier?: BandName
   /**
    * Cash / ring table: fixed blinds, no prize, no elimination. Opponents rebuy
    * to the table stack so the table stays full, and you stand up with your
@@ -123,6 +145,16 @@ export interface Venue extends MembersOnly {
    * rather than a cheap one. See config/customTable.ts.
    */
   guests?: readonly string[]
+  /**
+   * Play Bots (config/bots.ts): each character's own game, by id. A seat found
+   * in here plays exactly this and `ai` above is only a fallback, because a bot
+   * carries a rating and has to be the player the rating was measured on.
+   */
+  seatAi?: Readonly<Record<string, AiProfile>>
+  /** The rules those bots were picked to play under. */
+  rules?: TableRules
+  /** Nothing in, nothing out: the stacks are the house's and no prize is paid. */
+  friendly?: boolean
   /**
    * A quick game played for a score (config/quickGames): deal this many hands,
    * then stop, and the stack in front of you is the score. Free to sit, no
@@ -523,6 +555,39 @@ export const RING_TABLES: readonly Venue[] = [
     accent: '#D9534F',
     ai: { tightness: 0.57, aggression: 0.72, bluff: 0.18, iterations: 1_600, skill: 0.89 },
   },
+  // The two rooms above the nosebleeds, for Rolls the ladder has run out of
+  // things to say to (Will, 2026-12-23). Five times apart rather than three:
+  // nobody grinds up to these from the room below, they arrive with the chips.
+  {
+    id: 'ring-million',
+    name: 'Million Ring',
+    tagline: 'A million to sit down. Nobody here is new.',
+    buyIn: 1_000_000,
+    startingStack: 1_000_000,
+    smallBlind: 5_000,
+    bigBlind: 10_000,
+    seats: 6,
+    prize: 0,
+    cash: true,
+    escalation: false,
+    accent: '#C049D4',
+    ai: { tightness: 0.58, aggression: 0.72, bluff: 0.18, iterations: 1_650, skill: 0.95 },
+  },
+  {
+    id: 'ring-gold',
+    name: 'Gold Ring',
+    tagline: 'The biggest cash game in the house.',
+    buyIn: 5_000_000,
+    startingStack: 5_000_000,
+    smallBlind: 25_000,
+    bigBlind: 50_000,
+    seats: 6,
+    prize: 0,
+    cash: true,
+    escalation: false,
+    accent: '#D9A932',
+    ai: { tightness: 0.58, aggression: 0.73, bluff: 0.19, iterations: 1_700, skill: 0.97 },
+  },
 ] as const
 
 /**
@@ -921,6 +986,24 @@ export const HI_LO_TABLES: readonly Venue[] = [
  * throws mid-hand. `tests/draw.test.ts` pins the sum.
  */
 export const DRAW_TABLES: readonly Venue[] = [
+  // The starter stake (2026-12-20). Five-Card Draw went free for everybody
+  // that day, and a new player's Roll is 200: without a room at that price
+  // "free" would have meant a table nobody arriving from a search could sit at.
+  {
+    id: 'draw-200',
+    name: 'The Parlour',
+    tagline: 'Five-Card Draw. No board, nothing to read but the discards.',
+    buyIn: 200,
+    startingStack: 400,
+    smallBlind: 1,
+    bigBlind: 2,
+    seats: 5,
+    prize: 1_000,
+    handsPerLevel: 10,
+    variant: 'draw',
+    accent: '#8F6FE8',
+    ai: { tightness: 0.24, aggression: 0.36, bluff: 0.08, iterations: 400, skill: 0.36 },
+  },
   {
     id: 'draw-1000',
     name: 'The Parlour',
@@ -932,7 +1015,6 @@ export const DRAW_TABLES: readonly Venue[] = [
     seats: 5,
     prize: 5_000,
     handsPerLevel: 10,
-    membersOnly: true,
     variant: 'draw',
     accent: '#8F6FE8',
     ai: { tightness: 0.32, aggression: 0.46, bluff: 0.12, iterations: 600, skill: 0.5 },
@@ -948,7 +1030,6 @@ export const DRAW_TABLES: readonly Venue[] = [
     seats: 5,
     prize: 25_000,
     handsPerLevel: 10,
-    membersOnly: true,
     variant: 'draw',
     accent: '#8F6FE8',
     ai: { tightness: 0.42, aggression: 0.56, bluff: 0.16, iterations: 950, skill: 0.64 },
@@ -979,6 +1060,21 @@ export const CUSTOM_TABLE_ROUTE: Venue = {
   membersOnly: true,
   accent: '#8A8F98',
   ai: { tightness: 0.3, aggression: 0.4, bluff: 0.08, iterations: 300, skill: 0.3 },
+}
+
+/**
+ * The same, for Play Bots: `/play/bots` is resolved from who the player picked
+ * (config/bots.ts). **Nothing plays these numbers.** Not `membersOnly`, because
+ * whether a table of bots is depends on who is at it.
+ */
+export const BOTS_ROUTE: Venue = {
+  ...CUSTOM_TABLE_ROUTE,
+  id: 'bots',
+  name: 'Play Bots',
+  tagline: 'You pick who sits down.',
+  friendly: true,
+  membersOnly: undefined,
+  accent: '#8F9DB8',
 }
 
 // Two Garage buy-ins: losing your first tournament stings but doesn't send a
@@ -1069,50 +1165,80 @@ export const WELCOME_TABLE: Venue = {
   ai: { tightness: 0.55, aggression: 0.15, bluff: 0.03, iterations: 80, skill: 0.3 },
 }
 
-// The Daily's tiers (Will, 2026-10-07): the better you are, the harder it gets.
-// One tier per rank, chosen by your peak Roll. Everyone at a tier plays the
-// identical Daily (same shuffle, same four regulars, same skill), so a result
-// line still means the same thing to anybody at your tier. The regulars play
-// about as hard as the ladder table for that rank, and a harder tier pays more.
-// Free to enter at every tier; only a finish pays.
-const DAILY_TIERS: readonly Pick<Venue, 'ai' | 'prize' | 'runnerUpPrize'>[] = [
-  // Amateur: the Pub's regulars.
-  {
-    ai: { tightness: 0.22, aggression: 0.32, bluff: 0.06, iterations: 400, skill: 0.36 },
-    prize: 500,
-    runnerUpPrize: 125,
+// The Daily's tiers (Will, 2026-10-07; by Pip Rating since 2026-12-23): the
+// better you decide, the harder it gets. One tier per rating band, in the order
+// of RATING_BANDS. Everyone at a tier plays the identical Daily (same shuffle,
+// same four regulars, same skill), so a result line still means the same thing
+// to anybody at your tier. Each tier borrows a ladder table's profile, without
+// the ranged reads the top tables add (lib/poker/ai/tableAi).
+//
+// The prize grows by three times from bottom to top and no more. It is free to
+// enter, a rating can go down as well as up, and a steep prize would make the
+// band worth more than playing well.
+const DAILY_TIERS: Record<BandName, Pick<Venue, 'ai' | 'prize' | 'runnerUpPrize'>> = {
+  // The Friends' Garage's profile.
+  Novice: {
+    ai: { tightness: 0.15, aggression: 0.25, bluff: 0.05, iterations: 300, skill: 0.28 },
+    prize: 1_000,
+    runnerUpPrize: 250,
   },
-  // Regular: the Downtown Casino's.
-  {
-    ai: { tightness: 0.38, aggression: 0.5, bluff: 0.11, iterations: 750, skill: 0.54 },
+  // The Pool Hall's.
+  Steady: {
+    ai: { tightness: 0.28, aggression: 0.4, bluff: 0.08, iterations: 550, skill: 0.44 },
+    prize: 1_250,
+    runnerUpPrize: 312,
+  },
+  // The Downtown Casino's.
+  Solid: {
+    ai: { tightness: 0.45, aggression: 0.58, bluff: 0.14, iterations: 950, skill: 0.64 },
+    prize: 1_500,
+    runnerUpPrize: 375,
+  },
+  // The Penthouse's.
+  Strong: {
+    ai: { tightness: 0.52, aggression: 0.66, bluff: 0.16, iterations: 1_300, skill: 0.84 },
     prize: 2_000,
     runnerUpPrize: 500,
   },
-  // Shark: the Penthouse's.
-  {
-    ai: { tightness: 0.5, aggression: 0.62, bluff: 0.15, iterations: 1_100, skill: 0.74 },
-    prize: 10_000,
-    runnerUpPrize: 2_500,
-  },
-  // Pro: Vegas's.
-  {
+  // Vegas's.
+  Expert: {
     ai: { tightness: 0.58, aggression: 0.72, bluff: 0.18, iterations: 1_650, skill: 0.95 },
-    prize: 75_000,
-    runnerUpPrize: 18_750,
+    prize: 2_500,
+    runnerUpPrize: 625,
   },
-  // Legend: the Main Event's.
-  {
+  // The Main Event's.
+  Master: {
     ai: { tightness: 0.6, aggression: 0.75, bluff: 0.2, iterations: 1_800, skill: 1 },
-    prize: 400_000,
-    runnerUpPrize: 100_000,
+    prize: 3_000,
+    runnerUpPrize: 750,
   },
-]
+}
 
-/** Today's Daily as this player plays it: the tier their peak Roll's rank puts them at. */
-export function dailyFor(peakRoll: number): Venue {
-  const index = rankIndex(peakRoll)
-  const tier = DAILY_TIERS[Math.min(index, DAILY_TIERS.length - 1)]
-  return { ...THE_DAILY, ...tier, dailyTier: rankFor(peakRoll).name }
+/** The Daily at one tier. */
+export function dailyFor(tier: BandName): Venue {
+  return { ...THE_DAILY, ...DAILY_TIERS[tier], dailyTier: tier }
+}
+
+/**
+ * The Daily this player plays on `date`.
+ *
+ * A Daily already started that day keeps the tier it was sat down at: the
+ * rating moves hand by hand, and a refresh must not change the opponents or
+ * the prize halfway through. Otherwise it is the band they are in now, or the
+ * easiest tier while the rating is provisional (everyone starts at 1000, which
+ * is already the third band).
+ */
+export function dailyOn(
+  date: string,
+  core: RatingCore,
+  record: { date: string; tier?: string } | null,
+): Venue {
+  const started = record?.date === date ? record.tier : undefined
+  const kept = RATING_BANDS.find((b) => b.name === started)
+  if (kept) return dailyFor(kept.name)
+  return dailyFor(
+    isProvisional(core.decisions) ? RATING_BANDS[0].name : bandProgress(ratingOf(core)).band.name,
+  )
 }
 
 /**
@@ -1124,6 +1250,7 @@ export function houseStack(venue: Venue): boolean {
     venue.freeroll === true ||
     venue.daily === true ||
     venue.welcome === true ||
+    venue.friendly === true ||
     venue.scoreHands !== undefined
   )
 }
@@ -1259,7 +1386,7 @@ export const SIDE_SHELF: readonly TableFamily[] = [
     accent: '#8F6FE8',
     tag: 'Draw',
     section: 'games',
-    membersOnly: true,
+    // Free for everybody since 2026-12-20, and so free for good (ROADMAP rule 1).
     note: 'The oldest game in the room and the least like the rest of this app. Five cards each, all face down, and no board, so there is nothing on the table to read and nothing to share. One round of betting, then everybody throws away as many cards as they like and takes replacements, then one more round, then you show. The only information anybody gets all hand is how many cards you asked for, which is why standing pat on nothing is a real play here rather than a stunt.',
     rooms: [...DRAW_TABLES],
   },
@@ -1332,7 +1459,7 @@ export const SIDE_SHELF: readonly TableFamily[] = [
  */
 export function featureForVenue(venue: Venue): string | null {
   if (!venue.membersOnly) return null
-  if (venue.id === CUSTOM_TABLE_ROUTE.id) return 'custom-tables'
+  if (venue.id === CUSTOM_TABLE_ROUTE.id || venue.id === BOTS_ROUTE.id) return 'bots'
   if (DEEP_STACK_TABLES.some((room) => room.id === venue.id)) return 'rooms'
   const family = SIDE_SHELF.find((f) => f.rooms.some((room) => room.id === venue.id))
   return family ? featureForFamily(family) : null
@@ -1443,6 +1570,36 @@ export const REGULARS_TABLE: Venue = {
   ai: { tightness: 0.38, aggression: 0.5, bluff: 0.11, iterations: 750, skill: 0.54 },
 }
 
+/**
+ * The Invitational: ten times the Main Event, and only for somebody who has won
+ * it (Will, 2026-12-23: "a super exclusive table above the main event").
+ *
+ * **It is past the ladder, not on it, and that is about chips.** The daily
+ * reward pays in buy-ins at your lowest unwon rung (`yourTable`, lib/dailyReward)
+ * and holds at the top one once the ladder is cleared. An eleventh rung at this
+ * price would hand every player who had cleared the ladder ten million free
+ * chips a day, and a member twenty. The same goes for a room's stakes and Play
+ * Bots', which read their prices off `VENUES`.
+ *
+ * The regulars already play their best at the Main Event (skill 1 is the top of
+ * the scale), so what is harder here is the money and what is different is the
+ * pace: the blinds climb slower, so there is more poker before the shoving.
+ */
+export const THE_INVITATIONAL: Venue = {
+  id: 'invitational',
+  name: 'The Invitational',
+  tagline: 'You do not find it. It finds you.',
+  buyIn: 10_000_000,
+  smallBlind: 50_000,
+  bigBlind: 100_000,
+  seats: 6,
+  prize: 60_000_000,
+  handsPerLevel: 9,
+  requiresWin: 'mainevent',
+  accent: '#D8B45C',
+  ai: { tightness: 0.6, aggression: 0.75, bluff: 0.2, iterations: 1_800, skill: 1 },
+}
+
 export const ALL_VENUES: readonly Venue[] = [
   ...VENUES,
   ...SIDE_TABLES,
@@ -1457,7 +1614,9 @@ export const ALL_VENUES: readonly Venue[] = [
   THE_DAILY,
   WELCOME_TABLE,
   CUSTOM_TABLE_ROUTE,
+  BOTS_ROUTE,
   REGULARS_TABLE,
+  THE_INVITATIONAL,
 ]
 
 /**
@@ -1533,29 +1692,6 @@ export function canAfford(venue: Venue, roll: number): boolean {
 }
 
 /**
- * The tables whose sessions are kept for review: the core game, and only the
- * core game.
- *
- * **A list of ids rather than a shape test**, because the question "which
- * tables" is a product decision and a shape test would answer it by accident.
- * A Deep Stack room and a ladder rung are the same shape; one is reviewed and
- * one is not, and there is nowhere else that difference could be written down.
- *
- * The four it names are the four rule 1 protects — the ladder, the Rail, the
- * Daily and the freeroll — plus the requirement that the table deals Hold'em.
- * The review's arithmetic is `lib/coach.ts`'s, which prices a call against
- * two-card equity, so Omaha, Short Deck, Hi-Lo and Draw are excluded until
- * somebody writes the maths rather than being quietly graded by the wrong one.
- *
- * Side tables, Deep Stack, the challenge tables and anything built in the
- * builder are out by omission, which is the answer Will gave: the review is for
- * the game you actually climb.
- */
-const REVIEWED_VENUE_IDS: ReadonlySet<string> = new Set(
-  [...VENUES, ...RING_TABLES, THE_DAILY, KITCHEN_TABLE].map((v) => v.id),
-)
-
-/**
  * Does this table count towards the Pip Rating? Every Hold'em table dealt
  * through the game store, ladder or not, unless it says otherwise: the
  * pricing is two-card equity, so other variants are out for the reason the
@@ -1568,10 +1704,31 @@ export function ratedVenue(venue: Venue): boolean {
   return !venue.variant || venue.variant === 'holdem'
 }
 
-/** Is this a table whose session the review keeps? */
+/**
+ * Is this a table whose session the review keeps?
+ *
+ * **Every Hold'em table the Pip Rating already prices, bar three kinds**
+ * (Will, 2026-12-20). Until then it was a list of ids, the ladder, the Rail,
+ * the Daily and the freeroll: "the review is for the game you actually
+ * climb". That left the seven Hold'em side tables, Deep Stack, the challenge
+ * tables and built tables priced for the rating but never kept, and sitting
+ * at one threw away the session the player had just finished elsewhere. The
+ * arithmetic is the same two-card pricing (`lib/coach.ts`), so they are kept.
+ *
+ * Still out:
+ *
+ * - **Anything `ratedVenue` refuses**: Omaha, Short Deck, Hi-Lo and Draw,
+ *   which need maths nobody has written, and Mystery Card, which hides one of
+ *   the hero's cards from the pricing.
+ * - **Bounty tables.** A call there is also a shot at the bounty, and the
+ *   price does not know it: the review would grade those calls a little
+ *   wrong, with a straight face.
+ * - **The Welcome Table and the hand-scoring quick games**: a first sit-down
+ *   and a ten-hand round are not sessions anybody goes back through.
+ */
 export function reviewableVenue(venue: Venue): boolean {
-  if (venue.variant && venue.variant !== 'holdem') return false
-  return REVIEWED_VENUE_IDS.has(venue.id)
+  if (!ratedVenue(venue)) return false
+  return !venue.bounty && !venue.welcome && !venue.scoreHands
 }
 
 /** The table stack a venue seats you with (game.ts derives it the same way). */
@@ -1615,10 +1772,11 @@ export const TABLE_PAGE_VENUES: readonly Venue[] = [
   THE_DAILY,
   KITCHEN_TABLE,
   REGULARS_TABLE,
+  THE_INVITATIONAL,
 ]
 
 /** Where a table page goes back to when it was opened from somewhere else. */
-export type TablePageFrom = 'home'
+export type TablePageFrom = 'home' | 'bots'
 
 const fromQuery = (from?: TablePageFrom) => (from ? `?from=${from}` : '')
 
