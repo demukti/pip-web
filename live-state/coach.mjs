@@ -5,14 +5,18 @@ import { leadFor, positionFor, solverFor } from './solver.mjs'
 // On-demand table coaching: the player asks the coach, the game sends the hand
 // as it stands, and the Worker streams one Claude answer back. One model pass, no
 // tools.
-// Measured 2026-11-16 on four spots: first words in 0.6–1.0 s, done in 1.6–2.7 s
-// (Haiku 5.5 was no faster and got a straight's outs wrong; Opus 5.5 took 2.3–3.1 s
-// to start).
-export const COACH_MODEL = 'claude-sonnet-5-5'
-// Room for the answer and for a model that thinks before it writes. Sonnet 5.5
-// at low effort stops near 300 tokens; Sonnet 5.6 (`COACH_MODEL` in the
-// Worker's environment) cannot turn its thinking off, and at 1024 four of its
-// 469 answers in the exam were cut short, one of them before a word was written.
+// Sonnet 5.6 since 2026-12-24, the player's choice after the exam
+// (docs/ask-coach.md, The exam): on 171 hands judged twice it advised as well
+// as Sonnet 5.5 and said a false thing in one answer of thirty where 5.5 did
+// in one of two. It thinks before it writes and cannot be told not to: first
+// words at 2.6 s (5.5: 0.9 s), the whole answer at 4.4 s (3.3 s). Where a
+// chart writes the advice line, that line still goes out at once.
+// `COACH_MODEL` in the Worker's environment overrides it, 'claude-sonnet-5-5'
+// to go back.
+export const COACH_MODEL = 'claude-sonnet-5-6'
+// Room for the answer and for the thinking before it. At 1024 four of Sonnet
+// 5.6's 469 answers in the exam were cut short, one of them before a word was
+// written; at 2048, none.
 const MAX_TOKENS = 2048
 
 // Fixed text, no per-request values, so every request sends the same prefix. It is

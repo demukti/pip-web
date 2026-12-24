@@ -74,9 +74,16 @@ Settings says why.
 
 ## The model
 
-`claude-sonnet-5-5`, effort `low`, at most 2048 tokens (1024 until 2026-12-24), with the API's server-side
-refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`).
-Measured on four made-up spots (2026-11-16):
+`claude-sonnet-5-6` since 2026-12-24 (`claude-sonnet-5-5` before), effort `low`, at most
+2048 tokens (1024 until then), with the API's server-side refusal fallback
+(`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). The player chose it
+after [the exam](#the-exam): the same advice, far fewer false statements in the
+explanation, and first words at 2.6 s where Sonnet 5.5 had them at 0.9 s (the card
+shows "Reading the table…" meanwhile, and a chart's advice line still arrives at
+once). `COACH_MODEL` in the Worker's environment overrides the model without a code
+change; set it to `claude-sonnet-5-5` to go back.
+
+The first choice, measured on four made-up spots (2026-11-16):
 
 | Model | First words | Whole answer | Note |
 | --- | --- | --- | --- |
@@ -823,11 +830,12 @@ two of them all-in calls held to a re-raise's 20 points; the third (`shove`) fix
 those, re-judged on the three hands it touches. What both judges still call wrong on
 Sonnet 5.5: a value bet with two pair counterfeited on the river.
 
-**The model.** `COACH_MODEL` stays `claude-sonnet-5-5`. Sonnet 5.6 with the same rules
+**The model.** `COACH_MODEL` is `claude-sonnet-5-6` from here. With the same rules it
 says a false thing in one answer of thirty where 5.5 does in one of two, keeps the
 length, and is no better on the action; it thinks before it answers and cannot be told
-not to, so the first words come at 2.6 s where 5.5 has them at 0.9 s. That trade is the
-player's to make. `MAX_TOKENS` is 2048 so that either model fits: at 1024, 5.6's
+not to, so the first words come at 2.6 s where 5.5 has them at 0.9 s. That trade was the
+player's to make, and they took it (2026-12-24). It also advises differently between
+asks on more hands (15 of 171 against 6). `MAX_TOKENS` is 2048 so that either model fits: at 1024, 5.6's
 thinking cut four answers of 469 short and left one empty; at 2048, none.
 
 **The wait.** The longer rules and hand cost Sonnet 5.5 about 0.09 s on the median

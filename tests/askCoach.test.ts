@@ -189,7 +189,7 @@ function answerEvents(chunks: string[], stop = 'end_turn') {
         id: 'msg_test',
         type: 'message',
         role: 'assistant',
-        model: 'claude-sonnet-5-5',
+        model: 'claude-sonnet-5-6',
         content: [],
         stop_reason: null,
         stop_sequence: null,
@@ -534,7 +534,7 @@ test.serial('the answer streams on the hand the game sent, exactly as sent', asy
 
   t.is(calls.length, 1)
   const [call] = calls
-  t.is(call.body.model, 'claude-sonnet-5-5')
+  t.is(call.body.model, 'claude-sonnet-5-6')
   t.is(call.body.output_config?.effort, 'low')
   t.is(call.body.fallbacks, 'default')
   t.regex(call.headers.get('anthropic-beta') ?? '', /server-side-fallback-2026-07-01/)
@@ -553,7 +553,7 @@ test.serial('the answer streams on the hand the game sent, exactly as sent', asy
   t.false(call.body.messages[0].content.includes(bearer))
 
   const answer = await nextAnswerLog(logs('ask_coach_answer').length - 1)
-  t.is(answer?.model, 'claude-sonnet-5-5')
+  t.is(answer?.model, 'claude-sonnet-5-6')
   t.is(answer?.stop, 'end_turn')
   t.is(answer?.outputTokens, 42)
   t.is(answer?.cacheReadTokens, 1197)
