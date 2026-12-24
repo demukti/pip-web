@@ -16,6 +16,11 @@
 //       What can be checked without a judge: a legal action, the charts
 //       followed, the same advice each time, the length kept, no field names.
 //       Writes DIR/checks-NAME.json and prints the counts.
+//   pnpm coach-exam batches --out DIR --label NAME [--size 12] [--keep 8]
+//       Whether the advice is good poker is a judge's question. This writes
+//       what two judges read, a dozen spots a file, under DIR/judge/NAME.
+//   pnpm coach-exam scores --out DIR --label NAME
+//       Adds up the verdicts the judges wrote there. Writes DIR/scores-NAME.json.
 //
 // The exam's files hold a player's own hands, so DIR belongs outside the
 // repository's tracked files (`private/exam`).
@@ -26,6 +31,7 @@ import { ask } from './coachExam/ask'
 import { builtSpots } from './coachExam/built'
 import { check } from './coachExam/check'
 import { historySpots } from './coachExam/history'
+import { scores, writeBatches } from './coachExam/judge'
 import { dealSpots } from './coachExam/sim'
 import { type Spot, spread } from './coachExam/spot'
 
@@ -69,8 +75,10 @@ function tally(spots: Spot[]) {
 async function main() {
   const [command] = args
   const out = flag('out')
-  if (!out || !['spots', 'ask', 'check'].includes(command)) {
-    console.log('Usage: pnpm coach-exam spots|ask|check --out DIR …  (see the top of this file)')
+  if (!out || !['spots', 'ask', 'check', 'batches', 'scores'].includes(command)) {
+    console.log(
+      'Usage: pnpm coach-exam spots|ask|check|batches|scores --out DIR …  (see the top of this file)',
+    )
     process.exit(1)
   }
   mkdirSync(out, { recursive: true })
@@ -112,7 +120,10 @@ async function main() {
     })
     return
   }
-  check(spots, { dir: out, label, style: flag('style') ?? 'standard' })
+  if (command === 'check') check(spots, { dir: out, label, style: flag('style') ?? 'standard' })
+  else if (command === 'batches')
+    writeBatches(spots, { dir: out, label, size: number('size', 12), keepEvery: number('keep', 8) })
+  else scores(spots, { dir: out, label })
 }
 
 main().catch((error) => {

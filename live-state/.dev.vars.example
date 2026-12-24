@@ -1,0 +1,9 @@
+# Copy to live-state/.dev.vars. Never commit .dev.vars.
+#
+# The key the coach's own scripts ask Claude with (`pnpm coach-exam`,
+# `pnpm coach-spots`). Make it in the Claude Console in a workspace of its own
+# with a monthly spend limit, so a test run can never use up what the live coach
+# needs. A Worker run locally (`wrangler dev`) reads this file too. The live
+# coach's key is a Worker secret (`wrangler secret put`), a different key, and
+# is never read from here.
+ANTHROPIC_API_KEY=

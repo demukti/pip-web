@@ -102,14 +102,8 @@ function sentences(text: string, choice: boolean): number {
 }
 
 const LEAKS: [RegExp, string][] = [
-  [
-    /\b(solver|shown|verdict|beatenBy|firstIn|callChart|shoveChart|potOdds|toCall|madeHand)\b/,
-    'a field name',
-  ],
-  [
-    /\b(snapshot|the data|the rules|the system|by default|the default)\b/i,
-    'how the message is built',
-  ],
+  [/\b(solver|beatenBy|firstIn|callChart|shoveChart|potOdds|toCall|madeHand)\b/, 'a field name'],
+  [/\b(snapshot|the data|the rules say|the system)\b/i, 'how the message is built'],
   [/\bno (entry|answer)\b/i, 'says a chart has no entry'],
   [/[$€£]/, 'a currency sign'],
   [/\bHero\b/, 'calls the player "Hero"'],

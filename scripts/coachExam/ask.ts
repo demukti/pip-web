@@ -129,8 +129,13 @@ export async function ask(
   const model = options.model ?? COACH_MODEL
   const done = new Set(readAnswers(options.dir, options.label).map((a) => `${a.id}#${a.run}`))
   const todo: { spot: Spot; run: number }[] = []
+  // Asked again only where the answer can differ: a line the charts wrote is the
+  // same every time, and a player's own hands are many.
+  const runsFor = (spot: Spot) =>
+    spot.source === 'mine' || (spot.lead !== null && !/ or /i.test(spot.lead)) ? 1 : options.runs
   for (let run = 0; run < options.runs; run++)
-    for (const spot of spots) if (!done.has(`${spot.id}#${run}`)) todo.push({ spot, run })
+    for (const spot of spots)
+      if (run < runsFor(spot) && !done.has(`${spot.id}#${run}`)) todo.push({ spot, run })
   const ledger = readLedger(options.dir)
   ledger.runs[options.label] ??= { model, calls: 0, usd: 0, updated: '' }
   const mine = ledger.runs[options.label]
