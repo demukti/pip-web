@@ -24,7 +24,8 @@ const { useProfile } = await import('@/store/profile')
 const { venueById } = await import('@/config/venues')
 const { legalActions, isHandComplete } = await import('@/lib/poker/engine')
 const { deriveReads, emptySeatStats } = await import('@/lib/reads')
-const { currentHand, readLine, startAskCoach, tableContext } = await import('@/lib/askCoach/table')
+const { currentHand, startAskCoach, tableContext } = await import('@/lib/askCoach/table')
+const { readLine } = await import('@/lib/askCoach/hand')
 
 const HERO = { name: 'Hero', avatar: { seed: 'hero', backgroundColor: 'b6e3f4' }, member: true }
 /** A five-seat tournament with cast characters. */

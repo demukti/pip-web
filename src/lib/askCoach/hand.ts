@@ -93,6 +93,10 @@ export function payoutWords(venue: {
     : places
 }
 
+/** A read as the coach is told it: the dialog's label and the count under it. */
+export const readLine = (read: { label: string; detail: string }) =>
+  `${read.label}: ${read.detail.toLowerCase()}`
+
 const validEquity = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1
 

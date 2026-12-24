@@ -694,6 +694,43 @@ screen: Safari lays the keyboard over the page without resizing it, so a sheet s
 to the screen would put the question box under the keys. The box's text is 16px, or
 iOS zooms the page in on focus.
 
+## On a reviewed hand
+
+The same button, card and sheet sit in upstream's review (`/game/review`, docs/review.md)
+on every move of your own, so a hand from last night can be asked about as it could at
+the table. Nothing of the review is copied: the hand comes from upstream's record of it.
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| The decision | `src/lib/askCoach/review.ts` | `reviewableState` deals the hand again up to your move with upstream's `stateBefore` (the real engine); `reviewedDecision` hands that state to `describeHand`, so the coach is told the hand in the same words as live. `tests/askCoachReview.test.ts` holds the two descriptions equal over 60 dealt hands |
+| The conversation | `src/components/review/ReviewCoach.tsx` | An `AskCoachSession` of its own (never the live table's), keyed by hand and move. The hand is described when you ask, not on every step |
+| The scope | `src/components/table/coachScope.ts` | A context naming which conversation the button, card and sheet speak for. Nothing provides it at the table (the default is the live one); the review provides its own, with the state the sheet pins and the quick question |
+| The mount | `ReviewTable.tsx` (upstream's) | Three small edits: the button in `HeroPanel`'s `corners`, the card inside the hero's row, and the review's keys kept out of the coach's sheet |
+
+**What the coach is asked** is "What should I do here?", as live, without what you then
+did, so the advice is its own and not a comment on your move. What you did is the first
+quick question in the sheet ("I called 18 here. Was that a mistake?", `playedQuestion`),
+and the review's own grade stays on screen above the card: two opinions, side by side.
+
+**What a record does not hold** is filled in, and each is a known difference from live:
+
+- the equity: estimated again, seeded by hand and move so the same decision always
+  describes the same (a follow-up sends the hand again only when it changed);
+- an opponent's style: the cast character's at this venue in their usual form, matched
+  by name (the form of the night is not recorded); none at a table of your own making
+  or in a multiplayer room, where the seats are people;
+- the reads: the career record as it stands today, later hands included. The bots do not
+  change, so it is a longer count of the same player;
+- the run: always "playing", never the session's end.
+
+**Not offered** on anybody else's move, in somebody else's game (`session.owner`), on a
+shared hand or a plain playback, on a hand that cannot be dealt again faithfully
+(`stateBefore` returns null: an old record without its deal, a mystery hand), and
+signed out. Stepping to another move drops the answer, as acting does at the table.
+
+**Known rough edge:** the coach is not told the hand is over, so a follow-up can end
+with advice for the streets to come ("play carefully from here").
+
 ## Setup
 
 From the repository root, in your own terminal (never paste a key into chat).
@@ -867,8 +904,8 @@ git remote add upstream https://github.com/playpip/pip-web.git
 git fetch upstream --tags
 ```
 
-The coach's own files (`live-state/`, `src/lib/askCoach/`, `AskCoach.tsx`,
-`AskCoachSection.tsx`, `tests/askCoach*.test.ts`, `scripts/coach-chart.ts`, `scripts/coach-short.ts`,
+The coach's own files (`live-state/`, `src/lib/askCoach/`, `AskCoach.tsx`, `AskCoachChat.tsx`,
+`coachScope.ts`, `review/ReviewCoach.tsx`, `AskCoachSection.tsx`, `tests/askCoach*.test.ts`, `scripts/coach-chart.ts`, `scripts/coach-short.ts`,
 `scripts/coach-exam.ts`, `scripts/coachExam/`,
 `deploy-pip-tutor.yaml`, this doc and `docs/archive/`) do not exist upstream. Upstream
 files the fork changes, where a merge can conflict:
@@ -877,6 +914,7 @@ files the fork changes, where a merge can conflict:
 | --- | --- |
 | `src/components/AppBoot.tsx` | `startAskCoach()`, stopped on unmount |
 | `src/components/table/Table.tsx` | `coachButton` in the `HeroPanel` corners (`bottomLeft`, phone and desktop); the hero's row wrapped in `<div className="relative">` holding `<AskCoachCard>`; `revealAll` via `showsHoleCards` |
+| `src/components/review/ReviewTable.tsx` | `useReviewCoach(…)`; `coach.button` in the `HeroPanel` corners; the hero's row made `relative` and holding `{coach.card}`; `keysAreTheCoachs` in the key handler ([On a reviewed hand](#on-a-reviewed-hand)) |
 | `src/components/settings/SettingsDialog.tsx`, `SettingsScreen.tsx` | `<AskCoachSection />` |
 | `src/components/ui/segmented.tsx` | `min-w-0` on each option, so its own `truncate` can work: without it a long label widened its option past the track (the length picker on a 320px phone). A fix upstream can take as it is |
 | `src/store/game.ts` | `buildHandRecord` reveals by `showsHoleCards` (no coach code) |
@@ -893,8 +931,9 @@ The coach also reads upstream code it does not change: `table.ts` reads the game
 `evaluateHand`, `handPhrase` and `ordinal`, and for the first-in spot `firstInSpot`,
 `holeKey` and the shove chart's `nashFor`, `shoveEv` and `classOf`; `line.ts` uses the
 AI's own `preflopAggressor` and `checkRaised` (`lib/poker/ai/line.ts`). The type check catches a renamed field.
+`review.ts` uses the review's `stateBefore` and `HERO_ID`.
 `tests/askCoachHooks.test.ts` fails the gate if a merge drops the `AppBoot` wiring, the
-table or Settings mounts, puts coach code into the game store, or changes how
+table, review or Settings mounts, puts coach code into the game store, or changes how
 `PlayerDialog` derives reads. It reads source, so after a merge still ask the coach once.
 
 ## Taking it upstream
@@ -930,4 +969,5 @@ who pays (docs/membership.md already lists coaching among what the membership se
 | Automated, 2026-12-06, short stacks | 145 pass with the 12 added (`askCoachShort`). The tables whole, and solved again they come out as stored. Rule 1 swept over every seat, hand and stack from 3 to 15, six-handed and heads-up: a firm fold only where the deeper chart does not clearly play the hand (heads-up at fourteen big blinds the button's firm folds fall from half its hands to under a tenth). Rule 2 swept from 15 to 100 big blinds in half steps: no firm play next to a firm fold. The reshove table swept over every pairing, hand and half big blind from 6 to 25: an all-in that wins is never a fold, one that loses is never advised, a firm fold needs the deep chart too. The three hands of the tournament dealt on the real engine. Each sweep was checked to fail with its rule taken out |
 | By the real model, 2026-12-06, before and after | A local key, `streamCoach` itself, 17 spots at 10, 15, 17, 20 and 25 big blinds, no styles or reads sent. Before (two answers a spot): facing a raise, no all-in in 80 answers; 7-7 in the small blind, A-Q in the cutoff: call at every depth; A-J on the button: fold; heads-up Q-7 a fold at 15 and a limp at 10, 17 and 20. After (one a spot): those three all in from 10 to 20, K-T suited in the big blind "All in or call.", Q-7 heads-up "Limp or fold." and the model limps, twos on the button against a raise at 20 "Call or fold." and it split between the two. No answer said a chart had no entry |
 | By the real model, 2026-12-24, the exam | `streamCoach` itself with a local key from a workspace of its own, about 35 dollars in all: 753 hands for the baseline, then 171 of them three times over at each of three rounds of fixes, on Sonnet 5.5 and 5.6, each hand graded by two judges who do not see each other (Claude Code subagents, one on Opus). Results in [The exam](#the-exam). `askCoachPrice` (6 tests) holds the verdict for each kind of call; the gate passes with 2,398 tests. Not deployed: the live Worker still runs the rules of 2026-12-06 |
+| Automated and by hand, 2026-12-25, the coach on a reviewed hand | `askCoachReview` (5 tests): over 60 hands dealt on the engine and recorded as the store records them, every decision of the hero rebuilt from the record is described exactly as the live state was; nobody else's cards and no later board card in it; the same every time; null for other players' moves, board events, somebody else's session and hands that cannot be dealt again; the table context (venue, styles, today's reads, payout, the blind level, always "playing"); the quick question's words. `askCoachHooks` (1 more): the mount in `ReviewTable.tsx`. By hand: a local dev build in headless Chrome at 390×844 (touch) and 1280×800, a saved session of four dealt hands at the Pub, and a local stand-in for `/coach` running `streamCoach` itself on the real model. The bulb showed on the hero's five moves of hand one and on no other step; a tap asked once (the hand sent as before the move: pot 27, to call 18, no opponent's card, status playing) and the card answered over the hero's row with the review's own grade above it; Reply opened the sheet with the hand pinned as it stood; the quick questions led with "I called 18 here. Was that a mistake?" and it was answered in the conversation; j, Space, k and the arrows typed into the box left the review on its step; stepping on dropped the answer and stepping back showed a fresh bulb. At desktop width, by keyboard alone: A asked, Q opened the sheet, Esc closed it and then the card, ↓ went to the next hand with nothing carried over. Not done: a real phone, the deployed Worker, a multiplayer room's review |
 | Unverified | The notes as the model applies them (Teach me ran to seven sentences once, one over its six), a refused API key, the rate limit as the player sees it, the bulb on a real phone (touch); follow-ups against the real model, the sheet on a real iPhone with the keyboard and dictation open (the visual-viewport sizing), and the sheet in Firefox and Safari |

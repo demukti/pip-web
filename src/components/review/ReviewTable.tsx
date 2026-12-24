@@ -41,6 +41,7 @@ import { HeroCards, HeroPanel, Seat, TableStyleContext } from '@/components/tabl
 import { MoveChip } from './GradeChip'
 import { HandPicker, type HandFilter } from './HandPicker'
 import { ReadLine, ReadSheet } from './ReadLine'
+import { keysAreTheCoachs, useReviewCoach } from './ReviewCoach'
 import type { Card } from '@/lib/poker/cards'
 import { showdownOdds } from '@/lib/poker/equity'
 import { HERO_ID, everyLiveHandKnown, handStateAt, liveHands } from '@/lib/review/handState'
@@ -154,6 +155,10 @@ export function ReviewTable({
     [reviewHand, frame, money, solve, session.owner],
   )
 
+  // The fork's coach, on a move of your own (./ReviewCoach.tsx): its button for
+  // the corner of your panel and its card for over your row.
+  const coach = useReviewCoach(session, handIndex, record, step - 1, shared || plain)
+
   // The link carries the whole table, so whoever opens it gets this screen for
   // this hand — not the session, and not a membership prompt.
   const shareHand = () => {
@@ -226,6 +231,8 @@ export function ReviewTable({
     if (e.metaKey || e.ctrlKey || e.altKey) return
     // The sheet is about this move, so the hand holds still behind it.
     if (reading) return
+    // Nor while typing to the coach, or in its conversation.
+    if (keysAreTheCoachs(e.target)) return
     if (e.key === 'ArrowRight' || e.key === ' ') moveStep(1)
     else if (e.key === 'ArrowLeft') moveStep(-1)
     else if (e.key === 'ArrowDown' || e.key === 'j') goHand(handIndex + 1)
@@ -535,7 +542,7 @@ export function ReviewTable({
               `flex-1 basis-0` applied inside the wrapper instead of against the
               row, so it sized to its content and ran off the side of a phone
               (Will, 2026-09-21). */}
-            <div className={cn('flex w-full items-stretch', isMobile ? 'gap-3' : 'gap-6')}>
+            <div className={cn('relative flex w-full items-stretch', isMobile ? 'gap-3' : 'gap-6')}>
               <div className="flex flex-1 basis-0 items-end justify-start pl-2">
                 <HeroCards
                   hero={hero}
@@ -553,7 +560,9 @@ export function ReviewTable({
                 isActive={frame.last?.playerId === HERO_ID}
                 defaultPage={1}
                 oddsLabel={odds?.exact === false ? '≈ to win' : 'to win'}
+                corners={coach.button ? { bottomLeft: coach.button } : undefined}
               />
+              {coach.card}
             </div>
 
             <div className="w-full max-w-xl">{controls}</div>

@@ -8,10 +8,10 @@
 // seat's AI profile, form or anything else the table does not show.
 import { cardToString } from '@/lib/poker/cards'
 import type { HandState } from '@/lib/poker/engine'
-import { deriveReads, type Read } from '@/lib/reads'
+import { deriveReads } from '@/lib/reads'
 import { useGame } from '@/store/game'
 import { useProfile } from '@/store/profile'
-import { describeHand, heroTurnEquity, payoutWords, type TableContext } from './hand'
+import { describeHand, heroTurnEquity, payoutWords, readLine, type TableContext } from './hand'
 
 type Game = ReturnType<typeof useGame.getState>
 
@@ -74,9 +74,6 @@ function track(game: Game) {
   if (equity !== null)
     lastEquity = { mark: markOf(hand, game.handIndex), equity, street: hand.street }
 }
-
-/** A read as the coach is told it: the dialog's label and the count under it. */
-export const readLine = (read: Read) => `${read.label}: ${read.detail.toLowerCase()}`
 
 export function tableContext(game: Game = useGame.getState()): TableContext | null {
   const { venue, seats, seatStats, status, place, blindLevel } = game

@@ -4,13 +4,14 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Lightbulb, MessageCircle, RotateCw, X } from 'lucide-react'
 import { askCoachConnection } from '@/lib/askCoach/connection'
-import { askCoach, canReply, followUps } from '@/lib/askCoach/session'
+import { type AskCoachSession, canReply, followUps } from '@/lib/askCoach/session'
 import { heroActions } from '@/lib/askCoach/table'
 import { sound } from '@/lib/sound'
 import { type KeyTarget, keysReachTable } from '@/lib/tableKeys'
 import { cn } from '@/lib/utils'
 import { useGame } from '@/store/game'
 import { AskCoachChat } from './AskCoachChat'
+import { useCoachScope } from './coachScope'
 import { useTableKeyboard, useTableKeys } from './keys'
 
 /*
@@ -20,6 +21,10 @@ import { useTableKeyboard, useTableKeys } from './keys'
  * your own panel beside its other corner controls, and the card over your own
  * row, the one part of the table the advice already speaks for. It never
  * covers a seat, the board or the pot.
+ *
+ * The review mounts the same two on a hand already played, with a
+ * conversation of its own (`coachScope.ts`): there the hand is always a
+ * Hold'em hand the player was to act in, and nothing at a live table ends it.
  */
 
 /** The desktop key for the button: A, for ask. Free in `lib/tableKeys`. */
@@ -27,19 +32,20 @@ const ASK_KEY = 'a'
 /** The desktop key for the card's Reply: Q, for question, right above A. Free there too. */
 const REPLY_KEY = 'q'
 
-const useAnswer = () => useSyncExternalStore(askCoach.subscribe, askCoach.get, askCoach.getServer)
+const useAnswer = (session: AskCoachSession) =>
+  useSyncExternalStore(session.subscribe, session.get, session.getServer)
 const useSignedIn = () =>
   useSyncExternalStore(
     askCoachConnection.subscribe,
     askCoachConnection.get,
     askCoachConnection.getServer,
   ).signedIn
-/** The coach reads Hold'em hands only. */
-const useHoldem = () => useGame((s) => s.hand?.variant === 'holdem')
+/** The coach reads Hold'em hands only; a reviewed hand offered to it is one. */
+const useHoldem = (reviewed: boolean) => useGame((s) => s.hand?.variant === 'holdem') || reviewed
 
-const press = (hand: number) => {
+const press = (session: AskCoachSession, hand: number) => {
   sound.play('tap')
-  askCoach.press(hand)
+  session.press(hand)
 }
 
 /**
@@ -47,10 +53,11 @@ const press = (hand: number) => {
  * It asks, or brings back an answer the player closed; a dot says one is kept.
  */
 export function AskCoachButton({ hand }: { hand: number }) {
-  const answer = useAnswer()
+  const { session, reviewed } = useCoachScope()
+  const answer = useAnswer(session)
   const keyboard = useTableKeyboard()
   const signedIn = useSignedIn()
-  const holdem = useHoldem()
+  const holdem = useHoldem(!!reviewed)
   if (!signedIn || !holdem) return null
   const mine = answer.phase !== 'idle' && answer.hand === hand && !answer.shown
   const thinking = mine && (answer.phase === 'asking' || answer.phase === 'answering')
@@ -59,7 +66,7 @@ export function AskCoachButton({ hand }: { hand: number }) {
   return (
     <button
       type="button"
-      onClick={() => press(hand)}
+      onClick={() => press(session, hand)}
       aria-label={label}
       aria-keyshortcuts={keyboard ? 'A' : undefined}
       title={keyboard ? `${label} (A)` : undefined}
@@ -95,9 +102,11 @@ const CONTROLS =
  * acting yet: the card stays while the sizer is open.
  */
 export function AskCoachCard({ hand }: { hand: number }) {
-  const answer = useAnswer()
+  const { session, reviewed } = useCoachScope()
+  const live = !reviewed
+  const answer = useAnswer(session)
   const signedIn = useSignedIn()
-  const holdem = useHoldem()
+  const holdem = useHoldem(!live)
   const keyboard = useTableKeyboard()
   const card = useRef<HTMLElement>(null)
   const mine = answer.phase !== 'idle' && answer.hand === hand ? answer : null
@@ -107,36 +116,39 @@ export function AskCoachCard({ hand }: { hand: number }) {
   // Each of these ends the answer: the player's next action, and the table
   // closing (the cleanup runs on unmount)...
   useEffect(() => {
+    // ...at a live table. A reviewed hand is over: only leaving it ends it.
+    if (!live) return () => session.retire()
     let acted = heroActions(useGame.getState())
     const stop = useGame.subscribe((state) => {
       if (heroActions(state) === acted) return
       acted = heroActions(state)
-      askCoach.retire()
+      session.retire()
     })
     return () => {
       stop()
-      askCoach.retire()
+      session.retire()
     }
-  }, [])
-  // ...and the next deal, even one where the player never acted.
-  useEffect(() => () => askCoach.leave(hand), [hand])
+  }, [session, live])
+  // ...and the next deal, even one where the player never acted (in the
+  // review: the next move looked at).
+  useEffect(() => () => session.leave(hand), [session, hand])
 
   useTableKeys(signedIn, (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return
     if (!keysReachTable(e, e.target as KeyTarget | null, document)) return
     if (e.key === 'Escape' && open) {
       e.preventDefault()
-      askCoach.hide()
+      session.hide()
     } else if (keyboard && holdem && !e.repeat && e.key.toLowerCase() === ASK_KEY) {
       e.preventDefault()
-      press(hand)
+      press(session, hand)
     } else if (keyboard && !e.repeat && e.key.toLowerCase() === REPLY_KEY) {
       // What Reply does, whenever the card would offer it: open or closed.
-      const now = askCoach.get()
+      const now = session.get()
       if (now.phase === 'idle' || now.hand !== hand) return
       if (!canReply(now) && followUps(now) === 0) return
       e.preventDefault()
-      askCoach.openChat()
+      session.openChat()
     }
   })
 
@@ -147,11 +159,11 @@ export function AskCoachCard({ hand }: { hand: number }) {
     const away = (event: PointerEvent) => {
       const target = event.target as Element | null
       if (!target || card.current?.contains(target) || target.closest?.(CONTROLS)) return
-      askCoach.hide()
+      session.hide()
     }
     document.addEventListener('pointerdown', away, true)
     return () => document.removeEventListener('pointerdown', away, true)
-  }, [open, chat])
+  }, [session, open, chat])
 
   const asking = answer.phase === 'asking'
   const busy = asking || answer.phase === 'answering'
@@ -187,7 +199,7 @@ export function AskCoachCard({ hand }: { hand: number }) {
                   type="button"
                   onClick={() => {
                     sound.play('tap')
-                    void askCoach.start(hand)
+                    void session.start(hand)
                   }}
                   disabled={asking}
                   aria-label="Ask the coach again"
@@ -198,7 +210,7 @@ export function AskCoachCard({ hand }: { hand: number }) {
               )}
               <button
                 type="button"
-                onClick={() => askCoach.hide()}
+                onClick={() => session.hide()}
                 aria-label="Close the coach’s advice"
                 aria-keyshortcuts={keyboard ? 'Escape' : undefined}
                 className={corner}
@@ -236,7 +248,7 @@ export function AskCoachCard({ hand }: { hand: number }) {
                 type="button"
                 onClick={() => {
                   sound.play('tap')
-                  askCoach.openChat()
+                  session.openChat()
                 }}
                 aria-keyshortcuts={keyboard ? 'Q' : undefined}
                 className="mt-2 -mb-1 -ml-1 flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-foreground/10 hover:text-foreground"
