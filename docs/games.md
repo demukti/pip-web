@@ -68,8 +68,8 @@ and the price's second opinion, which talks to "you", is left out.
 - The stats page: **Game reviews** (`components/games/GameReviews.tsx`), your latest five with
   each one's accuracy and a button (*Review*, or *Summary* once a free player's review of the
   day has gone on another game), then *All games*. Signed out, it lists what this device keeps, and so
-  does a signed-in player whose games cannot be read (offline, or a database that has sync but
-  not the games tables, as the fork's does).
+  does a signed-in player whose games cannot be read (offline, or a database that is behind
+  the app's migrations).
 - `/game/review?game=ID`: one game on the felt.
 
 ## Accuracy in the list

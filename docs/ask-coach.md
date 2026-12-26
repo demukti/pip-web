@@ -904,6 +904,24 @@ git remote add upstream https://github.com/playpip/pip-web.git
 git fetch upstream --tags
 ```
 
+**The fork has its own Supabase project, and no deploy applies migrations to it.** A merge
+that brings new files in `supabase/migrations/` leaves the database behind the app until
+they are pushed, which is how the fork ran from 2026-11-16 to 2026-12-26 with the first ten
+migrations and none of the next twenty-one (no social tables, no games: the game history
+read "Couldn't reach Pip."). After a merge, with the database URL in the gitignored
+`private/supabase-db-url` (the Session pooler string, password percent-encoded):
+
+```sh
+corepack pnpm dlx supabase@2 db push --dry-run --db-url "$(cat private/supabase-db-url)"
+corepack pnpm dlx supabase@2 db push --db-url "$(cat private/supabase-db-url)"
+```
+
+`supabase@2`, because the CLI from 3.0 refuses upstream's `supabase/config.toml`. The
+database keeps the CLI's history (`supabase_migrations.schema_migrations`), so a push
+applies only what is new. Social and the rating stay off in the fork's build
+(`NEXT_PUBLIC_SOCIAL`, `NEXT_PUBLIC_RATING` unset); the tables are there because the games
+tables depend on them.
+
 The coach's own files (`live-state/`, `src/lib/askCoach/`, `AskCoach.tsx`, `AskCoachChat.tsx`,
 `coachScope.ts`, `review/ReviewCoach.tsx`, `AskCoachSection.tsx`, `tests/askCoach*.test.ts`, `scripts/coach-chart.ts`, `scripts/coach-short.ts`,
 `scripts/coach-exam.ts`, `scripts/coachExam/`,

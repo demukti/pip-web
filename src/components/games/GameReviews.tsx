@@ -58,8 +58,8 @@ export function GameReviews() {
           handle={null}
           limit={SHOWN}
           empty="Play a table and your games show up here."
-          // Offline, or a Pip whose database has no games (sync alone): the
-          // games this device keeps are still here to open.
+          // Offline, or a Pip whose database is behind the app: the games
+          // this device keeps are still here to open.
           unreachable={<DeviceGames />}
           onLoaded={onLoaded}
         />
