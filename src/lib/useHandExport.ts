@@ -35,7 +35,7 @@ export function useHandExport(
     const hands = `${file.exported.toLocaleString()} ${file.exported === 1 ? 'hand' : 'hands'}`
     setNote(
       file.skipped > 0
-        ? `Saved ${hands}. ${file.skipped.toLocaleString()} could not be written exactly and were left out.`
+        ? `Saved ${hands}. ${file.skipped.toLocaleString()} could not be written exactly and ${file.skipped === 1 ? 'was' : 'were'} left out.`
         : `Saved ${hands}.`,
     )
   }
