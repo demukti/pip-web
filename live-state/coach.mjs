@@ -5,15 +5,15 @@ import { leadFor, positionFor, solverFor } from './solver.mjs'
 // On-demand table coaching: the player asks the coach, the game sends the hand
 // as it stands, and the Worker streams one Claude answer back. One model pass, no
 // tools.
-// Sonnet 5.6 since 2026-12-24, the player's choice after the exam
-// (docs/ask-coach.md, The exam): on 171 hands judged twice it advised as well
-// as Sonnet 5.5 and said a false thing in one answer of thirty where 5.5 did
-// in one of two. It thinks before it writes and cannot be told not to: first
-// words at 2.6 s (5.5: 0.9 s), the whole answer at 4.4 s (3.3 s). Where a
-// chart writes the advice line, that line still goes out at once.
-// `COACH_MODEL` in the Worker's environment overrides it, 'claude-sonnet-5-5'
-// to go back.
-export const COACH_MODEL = 'claude-sonnet-5-6'
+// Opus 5.6 since 2026-12-28, after the second exam (docs/ask-coach.md, The
+// second exam): on 400 fresh hands judged twice its advice was a mistake in
+// 0.6% of answers where Sonnet 5.6's was in 1.4%, its replies to follow-up
+// questions were good in 90% against 79%, and it thinks only on the hands that
+// need it: first words at 0.9 s at the median (Sonnet 5.6: 2.7 s), half its
+// answers under a second. 1.7 cents an answer against 1.0. Sonnet 5.6 was the
+// model from 2026-12-24, Sonnet 5.5 before. `COACH_MODEL` in the Worker's
+// environment overrides it, 'claude-sonnet-5-6' to go back.
+export const COACH_MODEL = 'claude-opus-5-6'
 // Room for the answer and for the thinking before it. At 1024 four of Sonnet
 // 5.6's 469 answers in the exam were cut short, one of them before a word was
 // written; at 2048, none.

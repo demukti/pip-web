@@ -74,14 +74,16 @@ Settings says why.
 
 ## The model
 
-`claude-sonnet-5-6` since 2026-12-24 (`claude-sonnet-5-5` before), effort `low`, at most
-2048 tokens (1024 until then), with the API's server-side refusal fallback
-(`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). The player chose it
-after [the exam](#the-exam): the same advice, far fewer false statements in the
-explanation, and first words at 2.6 s where Sonnet 5.5 had them at 0.9 s (the card
-shows "Reading the table…" meanwhile, and a chart's advice line still arrives at
-once). `COACH_MODEL` in the Worker's environment overrides the model without a code
-change; set it to `claude-sonnet-5-5` to go back. `COACH_EFFORT` does the same for the
+`claude-opus-5-6` since 2026-12-28 (`claude-sonnet-5-6` from 2026-12-24,
+`claude-sonnet-5-5` before), effort `low`, at most 2048 tokens (1024 until 2026-12-24),
+with the API's server-side refusal fallback (`fallbacks: "default"`, beta
+`server-side-fallback-2026-07-01`). [The second exam](#the-second-exam-2026-12-27) chose
+it: fewer mistakes in the advice, better replies to follow-up questions, and first words
+at 0.9 s at the median where Sonnet 5.6 had them at 2.7 s (it thinks only on the hands
+that need it; the card shows "Reading the table…" meanwhile, and a chart's advice line
+still arrives at once). It costs 1.7 cents an answer against 1.0. `COACH_MODEL` in the
+Worker's environment overrides the model without a code change; set it to
+`claude-sonnet-5-6` to go back. `COACH_EFFORT` does the same for the
 effort (`low` unless set), which is how the exam compares one.
 
 The first choice, measured on four made-up spots (2026-11-16):
@@ -983,11 +985,12 @@ answers the new rules changed the advice on 18 hands for Sonnet 5.6 and 13 for O
 judged again with a control (134 hands): both judges call the action a mistake on 3
 before and 3 after for Sonnet 5.6, and on 1 before and none after for Opus 5.6; reasoning
 sound went from 76% to 81% and from 87% to 94%. The rules grew from 17,950 to 20,300
-characters, about 750 tokens, which the cache carries; first words did not move (2.4 s and 1.0 s at the median).
+characters, about 750 tokens, which the cache carries; first words did not move (2.4 s
+and 1.0 s at the median).
 
 **The model.** By these numbers Opus 5.6 at low effort is the better coach and the
-quicker one, for 0.7 cents more an answer. `COACH_MODEL` is the player's to choose, as
-before.
+quicker one, for 0.7 cents more an answer. `COACH_MODEL` is
+`claude-opus-5-6` from 2026-12-28.
 
 **Open.** Still wrong after this round: Sonnet 5.6 folds a hand 12 points over the price
 before the flop with a player still to act (no price is sent there, and the rule's new
