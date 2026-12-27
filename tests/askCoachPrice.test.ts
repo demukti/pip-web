@@ -143,3 +143,41 @@ test('price: an all-in raise before the flop needs only a little over the price'
   // Under the price it is still a fold.
   t.like(priceFor(shoved({}, { equity: 0.4 })), { verdict: 'short' })
 })
+
+test('price: an all-in raise after the flop needs less than one with chips behind', (t) => {
+  // Ace-ten on a paired board for the last 23 chips: 27% against 11%, 16 over.
+  const raised = (status: string, depth?: Record<string, unknown>) =>
+    hand(
+      {
+        players: [
+          { playerId: 'hero', status: 'active' },
+          { playerId: 'v', status },
+        ],
+        line: { hero: { facing: { type: 'check-raise', by: { playerId: 'v' } } } },
+      },
+      { equity: 0.27, potOdds: 0.11, ...(depth ? { depth } : {}) },
+    )
+  t.like(priceFor(raised('allin')), { margin: 16, needs: NEEDS.raiseAllIn, verdict: 'good' })
+  // The hero's own last chips, the raiser still with some: the same thing.
+  t.like(priceFor(raised('active', { pots: 0 })), { needs: NEEDS.raiseAllIn, verdict: 'good' })
+  // With a street's worth of chips still to play, it is a raise: 16 is not 20.
+  t.like(priceFor(raised('active', { pots: 1.4 })), { needs: NEEDS.raise, verdict: 'thin' })
+})
+
+test('price: a chart that leaves call or fold gets the price, any other chart decides alone', (t) => {
+  const preflop = {
+    street: 'preflop',
+    line: { preflop: { raises: 1 }, hero: { facing: { type: 'raise' }, behind: 0 } },
+  }
+  const leaves = (options: string[]) => ({ play: options[0], close: true, options })
+  // 40% against 25% in the big blind against one raise: 15 over, 10 needed.
+  t.like(priceFor(hand(preflop), leaves(['call', 'fold'])), {
+    margin: 15,
+    needs: NEEDS.preflop,
+    verdict: 'good',
+  })
+  t.like(priceFor(hand(preflop, { equity: 0.31 }), leaves(['call', 'fold'])), { verdict: 'thin' })
+  // All in or call, all in or fold: the chart has priced the all-in, and it decides.
+  t.is(priceFor(hand(preflop), leaves(['shove', 'call'])), null)
+  t.is(priceFor(hand(preflop), leaves(['shove', 'fold'])), null)
+})

@@ -81,7 +81,8 @@ after [the exam](#the-exam): the same advice, far fewer false statements in the
 explanation, and first words at 2.6 s where Sonnet 5.5 had them at 0.9 s (the card
 shows "Reading the table…" meanwhile, and a chart's advice line still arrives at
 once). `COACH_MODEL` in the Worker's environment overrides the model without a code
-change; set it to `claude-sonnet-5-5` to go back.
+change; set it to `claude-sonnet-5-5` to go back. `COACH_EFFORT` does the same for the
+effort (`low` unless set), which is how the exam compares one.
 
 The first choice, measured on four made-up spots (2026-11-16):
 
@@ -450,11 +451,20 @@ exact margin (9.7 points is not 10). `needs` by kind of call (`NEEDS`):
 | A bet on the flop or turn, any other hand | 5 | A made hand with few outs pays more bets when it is behind. Asked for nothing, the model called a second barrel with third pair and a re-raiser's bet with an underpair |
 | A bet on the river | 20 | Level under 20 |
 | A raise after the flop | 20 | Losing under 10, slightly ahead to 20 |
+| A raise after the flop that is all in, or a call that leaves under a quarter of a pot behind (since 2026-12-27) | 10 | No street is left, so the share at showdown is the whole result, and that was 8 clear from 10 over. Asked for 20, every model folded ace-ten on a paired board for its last 6 big blinds at 27% against 11% ([The second exam](#the-second-exam-2026-12-27)) |
 
 **No price before the flop with players still to act.** `hero.equity` counts every
 player behind as an opponent, so on the button against one raise it is a three-way
 number and reads low: pocket tens came out "short" and the model folded them. There the
 message carries no `price` and the rules say the number is not a verdict on the call.
+
+**A chart that leaves "Call or fold."** (since 2026-12-27) gets the price too. The
+reshove chart prices the all-in against a fold and says of these hands "a call or a
+fold, on the price and the position", and the call closes the betting, so the price
+means what it says. On the 20 such hands of the second exam both judges' own play was
+the call on every one at 9 points over the price or more and the fold on every one
+under; without the verdict the models folded six of the eleven calls, and picked
+differently between asks. Any other chart entry still decides alone.
 
 **`price.allIn`.** Against one raise, with a raise allowed, at most 15 big blinds at
 risk (`SHORT_BB`), chips left after a call and the equity 20 points or more over the
@@ -683,6 +693,15 @@ question asked while an opponent was to act can go stale as the table moves, so 
 turn carries `hand` too when the hand changed since the coach last saw it, and the
 rules tell the model the newest hand stands.
 
+**What the rules ask of a reply** (since [the second exam](#the-second-exam-2026-12-27)):
+the question itself, no advice line unless asked; a play is called a mistake only when
+it is clearly worse, and a close one is called close, with which way the coach leans (a
+price that is good is not close); a question that does not fit the hand ("Why not
+raise?" where no raise is possible) is told so in a few words; and a plan for a later
+street keeps to the facts: the hero's outs are never the cards to fear, no hand is
+ranked that the message has not ranked, and nobody plans to fold with less than a pot
+left.
+
 **Limits** (`FOLLOW_UPS_MAX`, `FOLLOW_UP_MAX`, held equal on both sides by a test): 8
 follow-ups a deal, 500 characters each; the sheet says when two or fewer are left.
 A failed follow-up is replaced by the next one, or put again as it was with "Try
@@ -820,6 +839,9 @@ first seven hands.
 | `check` | What needs no judge: a legal action, the chart followed, the same advice each time, the length kept, no field names |
 | `batches`, `scores` | Whether the advice is good poker is a judge's question. `batches` writes a dozen hands a file with the input word for word; two judges who do not see each other grade each (`JUDGING.md` is their brief), and `scores` adds the verdicts up |
 | `calibrate` | No model: sets the equity beside the bots' real cards, and with `--played` plays each call out for its result in big blinds ([The price of a call](#the-price-of-a-call)) |
+| `followups` | Asks what a player asks next (billable): the sheet's four quick questions, "Are you sure?", a wish to play it another way ("I'd rather just fold here. Is that wrong?"), and the review's question about the move the coach advised and about another one, each as the only reply to the first answer of the run named by `--from` (`followup.ts`) |
+| `judge`, `judge-collect` | The judges on the API (billable): the same brief put to Opus 5.6 at high effort, one hand a request, two judges who do not see each other, as a batch at half price (`--sync` asks at once at full price). `--kind followups` judges the replies by `FOLLOWUPS.md`; `--lead-every 4` judges one in four of the hands whose advice a chart wrote. `judge-collect` writes a finished batch's verdicts where `scores` reads them |
+| `followup-scores`, `agree` | Adds up the replies' verdicts by kind of question; sets two sets of judges on the same hands beside each other |
 
 The hands and answers are a player's own, so they stay under `private/exam`
 (gitignored). The key is `ANTHROPIC_API_KEY` in `live-state/.dev.vars`
@@ -886,6 +908,93 @@ passive player's pot-sized river bet is called because the price says good (the 
 does not know who bet); the medium-hand rule now checks some hands worth a bet (a pair
 with a flush draw, a pair with one pot left); the raise over limpers is sized too
 small; and the board playing on the river has no fact of its own.
+
+### The second exam (2026-12-27)
+
+What the first exam left unasked: whether its numbers hold on hands the fixes were not
+tuned on, what the coach says when the player replies, and whether another model or
+effort does better. 114 dollars of API credit, all of it in the exam's own workspace.
+
+**Judges on the API.** `judge` puts the brief to Opus 5.6 at high effort, one hand a
+request, as a batch (about 2 cents a hand a judge). Tried first on 171 hands the two
+hand-run judges had graded (Sonnet 5.5 after the fixes): they agreed with each other on
+whether the advice was a mistake on 162, the API judge with them on 163 and 168. It is
+stricter on facts (409 false statements listed, against 243 and 269), so its fact rates
+are set only against its own: the live coach on the old 171 hands, judged again by two
+API judges, had the action a mistake by both on 3 and a false statement on 35 hands.
+
+**Fresh hands.** 400 dealt hands, none seen before, the four settings' answers mixed
+in a shuffled order so a judge cannot tell which wrote which:
+
+| | Sonnet 5.6, low (live) | Opus 5.6, low | Sonnet 5.6, medium | Haiku 5.5 |
+| --- | --- | --- | --- | --- |
+| Answers graded a mistake | 1.4% | 0.6% | 1.6% | 6.5% |
+| Hands where both judges call the action a mistake | 5 (three asks) | 2 (one ask) | 6 | 25 |
+| Answers with a false statement | 7% | 6% | 5% | 85% |
+| Reasoning sound | 89% | 94% | 91% | 8% |
+| The same kind of action as the live coach, where the model chose | | 94% | 98% | 77% |
+| First words, model-written advice (median, p90) | 2.67 s, 4.00 s | 0.89 s, 3.69 s | 3.23 s, 5.13 s | 0.63 s, 4.43 s |
+| Whole answer (median) | 4.4 s | 3.7 s | 4.9 s | 2.0 s |
+| Cost an answer | 0.99 cents | 1.72 cents | 1.06 cents | 0.05 cents |
+
+The first exam's numbers hold: the live coach is no worse on hands it was not tuned on.
+Opus 5.6 at the same low effort is at least as good on every line and starts more than
+half its answers inside a second (53% under 1 s, against none for Sonnet 5.6; 82% under
+3 s against 64%), because it thinks only on the hands that need it. Asked one at a time
+with nothing else running (14 hands), its first words came at a median of 1.0 s against
+2.4 s. It was asked three times on 150 hands: the advice differed on 2 (and on 4 more
+only in calling the same raise "all in"), against 7 for Sonnet 5.6 on the same hands.
+Medium effort buys nothing over low; Haiku 5.5 is not a coach.
+
+**Replies.** `followups` asked 1,056 questions after the first answers of 134 of those
+hands. The live coach answers the question asked every time, never opens with an
+advice line unasked, and never once turned its advice round on "Are you sure?" or on a
+wish to play it another way. Three things were wrong, by the judges' notes:
+
+- "Was that a mistake?" about another play than the advised one: it said yes to plays
+  that cost next to nothing (a call the price calls thin, a limp from the small blind,
+  a thin value bet). 15 of the 200 verdicts on 100 hands.
+- "What if they bet again on the next street?": plans to fold top pair to one bet, or to
+  fold later with less than a pot left; a card that completes the hero's own straight
+  named as the card to fold on; a pair to come called second pair where it would be top
+  pair. Good on 56%.
+- "What could they be holding?": a flush on a board with two of a suit, a holding with
+  a card that is on the board, the flop read from the whole board. A false statement in
+  17%.
+
+Each became a rule (`COACH_SYSTEM`: "Looking ahead", and the end of the follow-ups
+paragraph), and two faults in the first answers became facts (`price.mjs`: the all-in
+raise after the flop, and the price beside "Call or fold."). The same 100 hands, five
+kinds of question, 972 gradings:
+
+| | Sonnet 5.6, rules as they were | Sonnet 5.6, new rules | Opus 5.6, new rules |
+| --- | --- | --- | --- |
+| Replies graded good | 73% | 79% | 90% |
+| Poor or harmful | 6.7% | 3.5% | 2.1% |
+| A false statement | 12.3% | 9.3% | 6.1% |
+| "What if they bet again": good | 56% | 69% | 88% |
+| "What could they be holding": good | 74% | 75% | 88% |
+
+The first wording of the mistake rule counted "within a few points of what the call
+needs" as close, and the coach then excused folds the price called good (5 hands of 46);
+with that clause gone and "a price that is good is not close" in its place, none, and a
+play that costs little was still called a mistake on 5 (7 before any rule). On the first
+answers the new rules changed the advice on 18 hands for Sonnet 5.6 and 13 for Opus 5.6,
+judged again with a control (134 hands): both judges call the action a mistake on 3
+before and 3 after for Sonnet 5.6, and on 1 before and none after for Opus 5.6; reasoning
+sound went from 76% to 81% and from 87% to 94%. The rules grew from 17,950 to 20,300
+characters, about 750 tokens, which the cache carries; first words did not move (2.4 s and 1.0 s at the median).
+
+**The model.** By these numbers Opus 5.6 at low effort is the better coach and the
+quicker one, for 0.7 cents more an answer. `COACH_MODEL` is the player's to choose, as
+before.
+
+**Open.** Still wrong after this round: Sonnet 5.6 folds a hand 12 points over the price
+before the flop with a player still to act (no price is sent there, and the rule's new
+clause did not move it; Opus 5.6 calls); a play that costs little is still sometimes
+called a mistake; and "What could they be holding?" still invents on Sonnet 5.6. Not
+tested: a second and third reply in one conversation, a reply after the hand has moved
+on, the Short and Standard lengths, and the player's own notes.
 
 ### A player's own hands
 

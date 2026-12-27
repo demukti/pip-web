@@ -34,7 +34,7 @@ export interface Verdict {
   note: string
 }
 
-const judgeDir = (dir: string, label: string) => join(dir, 'judge', label)
+export const judgeDir = (dir: string, label: string) => join(dir, 'judge', label)
 const BAD = new Set<Grade>(['mistake', 'blunder'])
 
 /**
@@ -42,47 +42,61 @@ const BAD = new Set<Grade>(['mistake', 'blunder'])
  * player's own hands the ones where the model decided, or the player did not do
  * what the coach advised, with one in `keepEvery` of the rest as a control.
  */
-export function writeBatches(
+/** What a judge reads about one spot: the input word for word, and every answer. */
+export function judged(
   spots: Spot[],
-  options: { dir: string; label: string; size: number; keepEvery: number },
+  options: { dir: string; label: string; keepEvery: number; leadEvery?: number },
 ) {
   const answers = readAnswers(options.dir, options.label)
   const bySpot = new Map<string, typeof answers>()
   for (const answer of answers) bySpot.set(answer.id, [...(bySpot.get(answer.id) ?? []), answer])
   let routine = 0
+  let charted = 0
   const chosen = spots.filter((spot) => {
     const mine = bySpot.get(spot.id)
     if (!mine?.length) return false
-    if (spot.source !== 'mine') return true
     const firm = spot.lead !== null && !/ or /i.test(spot.lead)
+    // A line the charts wrote was wrong on none of 106 (2026-12-24): with
+    // `leadEvery`, a sample of those is judged and the rest left out.
+    if (spot.source !== 'mine')
+      return !firm || !options.leadEvery || charted++ % options.leadEvery === 0
     const { advice } = advised(mine[0].text)
     const did = spot.actual?.type === 'bet' ? 'raise' : spot.actual?.type
     const said = advice.type === 'bet' || advice.type === 'allin' ? 'raise' : advice.type
     if (!firm || did !== said) return true
     return routine++ % options.keepEvery === 0
   })
+  return chosen.map((spot) => ({
+    id: spot.id,
+    source: spot.source,
+    category: spot.category,
+    where: spot.where,
+    ...(spot.expect ? { authorExpects: spot.expect } : {}),
+    ...(spot.actual
+      ? { playerDid: `${spot.actual.type}${spot.actual.to ? ` to ${spot.actual.to}` : ''}` }
+      : {}),
+    // Word for word what the model was sent, the service's advice line included.
+    input: JSON.parse(coachInput(spot.hand, spot.lead)),
+    answers: (bySpot.get(spot.id) ?? [])
+      .sort((a, b) => a.run - b.run)
+      .map((answer) => ({ run: answer.run, text: answer.text })),
+  }))
+}
+
+export function writeBatches(
+  spots: Spot[],
+  options: { dir: string; label: string; size: number; keepEvery: number },
+) {
+  const chosen = judged(spots, options)
   const out = judgeDir(options.dir, options.label)
   mkdirSync(out, { recursive: true })
   const pad = (n: number) => String(n).padStart(3, '0')
   let files = 0
-  for (let at = 0; at < chosen.length; at += options.size) {
-    const batch = chosen.slice(at, at + options.size).map((spot) => ({
-      id: spot.id,
-      source: spot.source,
-      category: spot.category,
-      where: spot.where,
-      ...(spot.expect ? { authorExpects: spot.expect } : {}),
-      ...(spot.actual
-        ? { playerDid: `${spot.actual.type}${spot.actual.to ? ` to ${spot.actual.to}` : ''}` }
-        : {}),
-      // Word for word what the model was sent, the service's advice line included.
-      input: JSON.parse(coachInput(spot.hand, spot.lead)),
-      answers: (bySpot.get(spot.id) ?? [])
-        .sort((a, b) => a.run - b.run)
-        .map((answer) => ({ run: answer.run, text: answer.text })),
-    }))
-    writeFileSync(join(out, `batch-${pad(files++)}.json`), `${JSON.stringify(batch, null, 1)}\n`)
-  }
+  for (let at = 0; at < chosen.length; at += options.size)
+    writeFileSync(
+      join(out, `batch-${pad(files++)}.json`),
+      `${JSON.stringify(chosen.slice(at, at + options.size), null, 1)}\n`,
+    )
   console.log(
     `${chosen.length} spots in ${files} batches under ${out} (${spots.length - chosen.length} routine or unanswered spots left out)`,
   )

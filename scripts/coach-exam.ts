@@ -30,16 +30,40 @@
 //       what two judges read, a dozen spots a file, under DIR/judge/NAME.
 //   pnpm coach-exam scores --out DIR --label NAME
 //       Adds up the verdicts the judges wrote there. Writes DIR/scores-NAME.json.
+//   pnpm coach-exam followups --out DIR --label NAME --from FIRST [--style teach]
+//       What the coach says when the player replies: the sheet's quick
+//       questions, "Are you sure?", a wish to play it another way, and the
+//       review's "I called 18 here. Was that a mistake?", each put after the
+//       first answer of the run FIRST (billable). Writes DIR/followups-NAME.jsonl.
+//   pnpm coach-exam judge --out DIR --label NAME [--kind followups] [--sync]
+//                         [--judges x,y] [--lead-every 4] [--limit 60]
+//       The judges on the API (a stronger model than the coach, billable): one
+//       hand a request, as a batch at half price, or at once with --sync.
+//       `judge-collect` writes a finished batch's verdicts where `scores` reads
+//       them (run it again until it says all are in); `followup-scores` adds up
+//       the replies' verdicts; `agree --a a,b --b x,y` sets two sets of judges
+//       on the same hands beside each other.
 //
 // The exam's files hold a player's own hands, so DIR belongs outside the
 // repository's tracked files (`private/exam`).
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import {
+  agreement,
+  collectJudges,
+  firstItems,
+  followUpItems,
+  followUpScores,
+  JUDGE_MODEL,
+  submitJudges,
+  syncJudges,
+} from './coachExam/apiJudge'
 import { ask } from './coachExam/ask'
 import { builtSpots } from './coachExam/built'
 import { calibrate, played } from './coachExam/calibrate'
 import { check } from './coachExam/check'
+import { followUps } from './coachExam/followup'
 import { historySpots } from './coachExam/history'
 import { scores, writeBatches } from './coachExam/judge'
 import { refresh } from './coachExam/refresh'
@@ -86,9 +110,22 @@ function tally(spots: Spot[]) {
 async function main() {
   const [command] = args
   const out = flag('out')
-  if (!out || !['spots', 'ask', 'check', 'batches', 'scores', 'calibrate'].includes(command)) {
+  const commands = [
+    'spots',
+    'ask',
+    'check',
+    'batches',
+    'scores',
+    'calibrate',
+    'followups',
+    'judge',
+    'judge-collect',
+    'followup-scores',
+    'agree',
+  ]
+  if (!out || !commands.includes(command)) {
     console.log(
-      'Usage: pnpm coach-exam spots|ask|check|batches|scores|calibrate --out DIR …  (see the top of this file)',
+      `Usage: pnpm coach-exam ${commands.join('|')} --out DIR …  (see the top of this file)`,
     )
     process.exit(1)
   }
@@ -165,6 +202,68 @@ async function main() {
       model: flag('model'),
       capUsd: number('cap', 20),
       parallel: number('parallel', 4),
+      effort: flag('effort'),
+    })
+    return
+  }
+  if (command === 'followups') {
+    const from = flag('from')
+    if (!from) throw new Error('--from NAME is needed: the first answers the follow-ups reply to')
+    await followUps(spots, {
+      dir: out,
+      label,
+      from,
+      style: flag('style') ?? 'standard',
+      model: flag('model'),
+      capUsd: number('cap', 20),
+      parallel: number('parallel', 4),
+      kinds: flag('kinds')?.split(',') ?? null,
+    })
+    return
+  }
+  if (command === 'judge' || command === 'judge-collect') {
+    const kind = flag('kind') === 'followups' ? 'followups' : 'first'
+    if (command === 'judge-collect') {
+      const all = await collectJudges({ dir: out, label, kind })
+      console.log(all ? 'All verdicts are in.' : 'Not all in yet: run judge-collect again.')
+      return
+    }
+    const every = flag('lead-every')
+    const items = (
+      kind === 'followups'
+        ? followUpItems(spots, out, label)
+        : firstItems(spots, {
+            dir: out,
+            label,
+            keepEvery: number('keep', 8),
+            ...(every ? { leadEvery: Number(every) } : {}),
+          })
+    ).slice(0, number('limit', Number.POSITIVE_INFINITY))
+    const options = {
+      dir: out,
+      label,
+      kind,
+      judges: (flag('judges') ?? 'x,y').split(','),
+      model: flag('model') ?? JUDGE_MODEL,
+      effort: flag('effort') ?? 'high',
+      capUsd: number('cap', 20),
+    } as const
+    console.log(`${items.length} spots for judges ${options.judges.join(', ')} (${options.model})`)
+    if (args.includes('--sync'))
+      await syncJudges(items, { ...options, parallel: number('parallel', 4) })
+    else await submitJudges(items, options)
+    return
+  }
+  if (command === 'followup-scores') {
+    followUpScores(spots, { dir: out, label })
+    return
+  }
+  if (command === 'agree') {
+    agreement({
+      dir: out,
+      label,
+      a: (flag('a') ?? 'a,b').split(','),
+      b: (flag('b') ?? 'x,y').split(','),
     })
     return
   }

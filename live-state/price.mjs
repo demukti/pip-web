@@ -32,6 +32,19 @@
 //   - Facing a raise after the flop: losing under 10 points over, 8 clear from
 //     10 to 20 with streets still to play, 30 clear from 20.
 //
+//     When the raise is for all the chips that can go in, no street is left:
+//     the share at showdown is the whole result, and that was 8 clear from 10
+//     over. Asked for 20, every model folded ace-ten on a paired board for its
+//     last 6 big blinds at 27% against a price of 11% (the exam of 2026-12-27,
+//     both judges). So an all-in raise after the flop asks for 10.
+//
+//   - Where the reshove chart leaves "call or fold" it says the price decides,
+//     and the call closes the betting, so the price is sent there too. On the
+//     20 such hands of 2026-12-27 both judges' own play was the call on every
+//     one at 9 points over or more and the fold on every one under; without
+//     the verdict the models folded six of the eleven calls, and picked
+//     differently between asks.
+//
 //   - Facing a re-raise before the flop after the hero's own raise: 4 to 7
 //     points clear from 10 to 15 over, 11 to 18 from 15 to 20, 18 from 20.
 //     These are the calls both judges called mistakes in a player's own hands
@@ -53,6 +66,7 @@ export const NEEDS = {
   draw: 0,
   riverBet: 20,
   raise: 20,
+  raiseAllIn: 10,
 }
 
 /**
@@ -89,13 +103,16 @@ const WHY = {
     'on the river a call wins or loses outright, and a bet there is rarely a medium hand: without a wide margin the call has come out no better than break-even',
   raise:
     'a raise after the flop is a narrower, stronger range than the chips alone show, so the equity has to be well over the price',
+  raiseAllIn:
+    'the raise is for all the chips that can go in, so no later bet can cost more: the equity has to clear the price by the room a raiser’s stronger range needs, and no further',
 }
 
 /**
  * The price of the call the hero faces, or null when there is nothing to call,
  * no estimate, or a chart that already answers the spot (`solver`, or the shove
  * chart's calling answer): there the chart decides and a second verdict beside
- * it would only argue with it.
+ * it would only argue with it. A chart that leaves "call or fold" does not
+ * answer it, and gets the price.
  *
  * Null also before the flop while anybody is still to act behind the hero. The
  * estimate counts each of them as an opponent, so on the button against one
@@ -109,7 +126,14 @@ const WHY = {
 export function priceFor(hand, solver = null) {
   const hero = hand?.hero
   if (!hero || hand.complete || hand.currentPlayerToAct !== hero.playerId) return null
-  if (solver || hero.facing?.callChart) return null
+  // A chart that leaves "call or fold" has priced the all-in and nothing else:
+  // it says itself that the price decides between the two.
+  const callOrFold =
+    Array.isArray(solver?.options) &&
+    solver.options.length === 2 &&
+    solver.options.includes('call') &&
+    solver.options.includes('fold')
+  if ((solver && !callOrFold) || hero.facing?.callChart) return null
   const { equity, potOdds, toCall } = hero
   if (typeof equity !== 'number' || typeof potOdds !== 'number' || !(toCall > 0)) return null
   const faced = hand.line?.hero?.facing?.type
@@ -132,7 +156,9 @@ export function priceFor(hand, solver = null) {
           ? 'reraise'
           : 'preflop'
       : faced === 'raise' || faced === 'check-raise'
-        ? 'raise'
+        ? shoved
+          ? 'raiseAllIn'
+          : 'raise'
         : hand.street === 'river'
           ? 'riverBet'
           : (hero.outs?.cards ?? 0) >= DRAW_OUTS

@@ -53,12 +53,33 @@ export function readAnswers(dir: string, label: string): Answer[] {
     .map((line) => JSON.parse(line))
 }
 
-function readLedger(dir: string): Ledger {
+export function readLedger(dir: string): Ledger {
   const file = join(dir, 'ledger.json')
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { totalUsd: 0, runs: {} }
 }
 
-const costOf = (model: string, answer: Answer) => {
+export type Usage = Pick<
+  Answer,
+  'inputTokens' | 'cacheReadTokens' | 'cacheWriteTokens' | 'outputTokens'
+>
+
+/**
+ * Adds what a step spent to DIR/ledger.json under its label. A judge's batch
+ * (`apiJudge.ts`) and the follow-ups (`followup.ts`) share the ledger and its
+ * cap with the first answers.
+ */
+export function charge(dir: string, label: string, model: string, usd: number, calls: number) {
+  const ledger = readLedger(dir)
+  ledger.runs[label] ??= { model, calls: 0, usd: 0, updated: '' }
+  ledger.runs[label].usd += usd
+  ledger.runs[label].calls += calls
+  ledger.runs[label].updated = new Date().toISOString()
+  ledger.totalUsd += usd
+  writeFileSync(join(dir, 'ledger.json'), `${JSON.stringify(ledger, null, 2)}\n`)
+  return ledger
+}
+
+export const costOf = (model: string, answer: Usage) => {
   const price = PRICES[model]
   if (!price) throw new Error(`No price for ${model}: add it to PRICES before spending on it`)
   return (
@@ -70,11 +91,29 @@ const costOf = (model: string, answer: Answer) => {
   )
 }
 
-async function one(spot: Spot, run: number, style: string, model: string): Promise<Answer> {
+/**
+ * One answer from the coach. With `thread` it is a follow-up: the conversation
+ * so far, as the game sends it (`coachThread`). `effort` asks the Worker's
+ * `COACH_EFFORT`, for comparing settings; unset, as deployed.
+ */
+export async function one(
+  spot: Spot,
+  run: number,
+  style: string,
+  model: string,
+  thread: { answer: string; question: string }[] = [],
+  effort: string | null = null,
+): Promise<Answer> {
   const { body, finished } = streamCoach(
-    { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY, COACH_MODEL: model },
+    {
+      ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+      COACH_MODEL: model,
+      ...(effort ? { COACH_EFFORT: effort } : {}),
+    },
     spot.hand,
     { style, notes: '' },
+    null,
+    thread,
   )
   const reader = body.getReader()
   const decoder = new TextDecoder()
@@ -123,6 +162,7 @@ export async function ask(
     model: string | null
     capUsd: number
     parallel: number
+    effort?: string | null
   },
 ) {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is not set')
@@ -158,7 +198,7 @@ export async function ask(
       if (failures >= 12) return
       const { spot, run } = todo[next++]
       try {
-        const answer = await one(spot, run, options.style, model)
+        const answer = await one(spot, run, options.style, model, [], options.effort ?? null)
         const usd = costOf(model, answer)
         ledger.totalUsd += usd
         mine.usd += usd
