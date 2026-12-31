@@ -46,8 +46,14 @@ Things to know when reading it:
 - **`memberships` keeps no history**, so when members joined and left comes from Stripe.
   App Store and Play Store members are in the member counts and in monthly recurring revenue
   (what they pay, before the store's cut, as Stripe's figure is before its fee), and not in
-  "Subscriptions started" or "Subscriptions paid", which are Stripe's alone. A sandbox or
+  "Subscriptions started" or "Paid through Stripe", which are Stripe's alone. A sandbox or
   TestFlight purchase is a member and no revenue; the tile says how many.
+- **"Subscriptions paid" on the Overview** is "Paid through Stripe" and "Paid in the apps"
+  together, in pounds at the same rates as recurring revenue.
+- **"Paid in the apps" is the money and not the monthly worth**: a yearly plan counts its whole
+  price on the day it was paid, before the store's cut, where recurring revenue counts a
+  twelfth a month. RevenueCat gives only the first and latest payment, so renewals between
+  them are counted back at the latest price (`storePayments` in `admin-stats/stores.ts`).
 - **A member is somebody paying.** A `memberships` row written by hand has `source = 'stripe'`
   and no Stripe customer; it is live in the app and in none of the member figures. The
   Members tile says how many there are ("granted, not counted"), so the count on the page
@@ -74,7 +80,7 @@ supabase secrets set X_API_KEY=… X_API_SECRET=… X_ACCESS_TOKEN=… X_ACCESS_
 
 Stripe and the stores need nothing new: `STRIPE_SECRET_KEY` is already there for billing and
 `REVENUECAT_SECRET_KEY` for `revenuecat-webhook`. If that key may
-not read invoices, "Subscriptions paid" says so and the rest still shows.
+not read invoices, "Paid through Stripe" says so and the rest still shows.
 
 Answers are kept in `admin_cache` so a page load does not call six services: half an hour for
 Umami and Stripe, six hours for search and the App Store, twelve for X. **Refresh** skips the
@@ -153,8 +159,8 @@ The third tab (Will, 2026-12-17). Code: `src/lib/admin/finance.ts` (network),
 `src/lib/admin/financeMaths.ts` (the sums, tested in `tests/adminFinance.test.ts`),
 `src/components/admin/FinanceView.tsx`, `supabase/migrations/20261217120000_admin_finance.sql`.
 
-What Pip costs to run and what it brings in are **typed in by the team and kept in
-`finance_lines`**. Nothing fills the table by itself. A line is a cost or income, in pounds,
+What Pip costs to run, and any income besides subscriptions, are **typed in by the team and
+kept in `finance_lines`**. Subscriptions are read from Stripe and the apps. A line is a cost or income, in pounds,
 with a name, an optional category and note, and one of three timings:
 
 | Timing | Counts |
@@ -172,10 +178,22 @@ Things to know when reading it:
 - **Months are UTC**, as the rest of the page is, and the table shows the last twelve.
 - **Running costs** are the monthly and yearly cost lines live this month. One-offs, such as
   an ad, are in the month table and in "by category" and not in running costs.
-- **Profit in the month table is recorded income less every cost.** Income is not read from
-  Stripe: record what was paid out to the bank, or a recurring income line.
-- **"Recurring revenue" and "Left after running costs" are the live figure**, not the
-  recorded one: the same monthly recurring revenue the Numbers tab shows (Stripe and the
+- **Income in the month table is money, in the month it was paid** (Will, 2026-12-30): what
+  members paid plus the income lines, a yearly plan in full when it was bought, and profit is
+  that less every cost. A twelfth a month is only in "Recurring revenue".
+- **Stripe's part is what reached the balance**: pounds, after Stripe's fee, less refunds in the
+  month they were given (`stripeNet` in `admin-stats/history.ts`). If any payment cannot be read
+  that way (the key needs to read payment intents, charges and balance transactions), all of
+  Stripe is counted before fees at `ratePerGbp`, and the note over the table says which it is.
+- **The apps' part is an estimate**: the price paid, from RevenueCat, at `ratePerGbp`, less the
+  30% the store keeps (`afterStoreCut` in `financeMaths.ts`; change it there if the rate does).
+  Apple's daily Sales summary lists no subscriptions, so it cannot be used. Its own figures are
+  its monthly financial reports, not read yet.
+- **Do not record subscription payouts as an income line**: they would count twice.
+  **Lifetime sales are not in the table by themselves**; record those as one-off income.
+- **An app member who has since moved to Stripe** is only in the months Stripe knows of:
+  `memberships` keeps one source per account.
+- **"Recurring revenue" and "Left after running costs" are the live figure**: the same monthly recurring revenue the Numbers tab shows (Stripe and the
   apps, before their fees, at `ratePerGbp`), so both are estimates ("≈"). A currency with no
   rate, or the apps not answering, is left out and the tile says not every source is counted.
 

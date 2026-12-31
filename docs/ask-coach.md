@@ -1046,9 +1046,9 @@ files the fork changes, where a merge can conflict:
 | `src/components/table/Table.tsx` | `coachButton` in the `HeroPanel` corners (`bottomLeft`, phone and desktop); the hero's row wrapped in `<div className="relative">` holding `<AskCoachCard>`; `revealAll` via `showsHoleCards` |
 | `src/components/review/ReviewTable.tsx` | `useReviewCoach(…)`; `coach.button` in the `HeroPanel` corners; the hero's row made `relative` and holding `{coach.card}`; `keysAreTheCoachs` in the key handler ([On a reviewed hand](#on-a-reviewed-hand)) |
 | `src/components/settings/SettingsDialog.tsx`, `SettingsScreen.tsx` | `<AskCoachSection />` |
-| `src/components/ui/segmented.tsx` | `min-w-0` on each option, so its own `truncate` can work: without it a long label widened its option past the track (the length picker on a 320px phone). A fix upstream can take as it is |
 | `src/store/game.ts` | `buildHandRecord` reveals by `showsHoleCards` (no coach code) |
 | `src/lib/poker/engine.ts`, `tests/engine.test.ts`, `tests/spectate.test.ts` | `showsHoleCards`, its tests, and the spectate test's matching regex |
+| `src/lib/coach.ts`, `src/lib/drills/shoveRange.ts`, `tests/handHistory.test.ts` | `winnablePot` as a function of its own (the coach quotes pot odds on it), comments that name the coach, `showsHoleCards` in the test. The rest of these files is upstream's since `v1.79.0` (playpip/pip-web#377, #378) |
 | `.github/workflows/deploy-cloudflare-pages.yaml` | Gated to `playpip/pip-web` |
 | `package.json`, `pnpm-lock.yaml` | `@anthropic-ai/sdk`; the `coach-chart`, `coach-short`, `coach-spots` and `coach-exam` scripts |
 | `.gitignore` | `/private/` (source ranges for the chart) |

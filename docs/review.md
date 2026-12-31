@@ -139,6 +139,32 @@ the same best move, for whoever acted.
 - Worked out for the step on screen, with `fastShowdown`, and cached per hand.
 - In a multiplayer game, only a player whose cards were turned over has a view to grade.
 
+## Your mistakes, played again
+
+`lib/mistakes/` (`tests/mistakes.test.ts`), 2026-12-27. The review names the better move; this
+asks for it. A hand is cut at your mistake and dealt again on the same table, with nothing on
+the screen you could not see then.
+
+- **From a game's summary**, *Play your mistakes again*: that game's, card for card. It is part of
+  the review, so it spends today's free one like *Start review* does, and opens again all day.
+- **As a drill**, *Your mistakes* at the top of the drills room (`/game/drills/your-mistakes`) and
+  beside the course on `/game/learn`:
+  every game's, ten at a sitting. The membership's, like the report. It is not a `DrillKind`: it
+  has no generator, no ladder and no rating (`MISTAKES_DRILL` in `config/drills.ts`).
+- **What goes in**: the costliest Mistake or Blunder of a hand, when it has a named better move.
+  One hand is one spot. Solo and multiplayer games alike, kept for everybody, member or not.
+- **What does not**: a fold before the flop that the pot's price calls a mistake. That price
+  misses what a deep call loses later (docs/rating.md), so drilling it would teach calling too much.
+- **When it comes back**: after 1, 3, 7, 14 and 30 days, a right answer moving it on each time and
+  a miss starting it again. Right after the last, it is gone. *Not sure* and right keeps the same
+  wait. Nothing is ever overdue, and the deck holds the 30 dearest.
+- **The cards change** from the second time: every visible card moves up or down a rank or two and
+  the suits swap (`variantOf`). It goes back through the review's own graders and is used only when
+  the better move and the reason are still the same; otherwise only the suits change.
+- **A miss is asked once more at the end** of the sitting, uncounted.
+- **On this device** (`pip.mistakes`), not on the profile or the account.
+- Events: `mistakes-started`, `mistakes-finished`.
+
 ## One free review a day
 
 `lib/membership/freeReview.ts` (`tests/freeReview.test.ts`). The record is `profile.freeReview`,
@@ -180,17 +206,17 @@ six-handed player.
 A call or a fold the pot put a price on, judged against the equity the hero had
 at the moment they acted, out of the `HeroDecision` snapshot the store took then.
 
-- **Calling a short all-in before the flop is the shove chart's question**
-  (2026-11-29). Where the chart covers the spot (one all-in in front, fifteen
-  big blinds or fewer at the smaller stack; `facingShoveSpot`), the equity is
-  the hand's against the shover's solved range (`shoveCall` in
-  `lib/drills/shoveRange`), and the chart's verdict has to agree with the price
-  before anything is said: where it is close, or the two disagree, the free
-  read is silent and the review marks the spot `close` (`unsettled` in
-  `lib/coach.ts`). The coach at the table advises off the same chart, so the
-  two cannot say opposite things about one call. They did: jacks calling a
-  twelve big blind shove was "clear call" at the table and "folding was the
-  cheaper option" afterwards.
+- **Calling a short all-in before the flop is the shove chart's question.**
+  Where the chart covers the spot (one all-in in front, fifteen big blinds or
+  fewer at the smaller stack; `facingShoveSpot`), the equity is the hand's
+  against the shover's solved range (`shoveCall` in `lib/drills/shoveRange`),
+  and the chart's verdict has to agree with the price before anything is said:
+  where it is close, or the two disagree, the free read is silent and the
+  review marks the spot `close` (`unsettled` in `lib/coach.ts`). The bots call
+  a shove off the same chart, and the coach at the table advises off it
+  (`lib/askCoach/hand`). Before this, jacks calling a twelve big blind
+  shove with three players still to act, a call the chart makes every time,
+  read as the wrong side of the price.
 - **Bets and raises are never graded.** What makes them good is fold equity,
   which is a guess about an opponent rather than a number on the table. The
   screens say so out loud rather than letting a player infer their betting was
@@ -252,7 +278,10 @@ those fields existed shows what it has (`tests/replay.test.ts`).
 
 **The hand list and the session's numbers live in one sheet** (`HandPicker`),
 opened from the controls or the AppBar. The felt is the screen; a scoreboard
-over it is a second screen fighting the first.
+over it is a second screen fighting the first. Its Mistakes filter, the dot on each row and the
+highlight chips read the same verdicts as the count (`hasMistake`, `handVerdict` in
+`lib/review/heroMove`), never the price alone. The count is of moves and the list is of hands,
+so two mistakes in one hand are one row.
 
 **A read too long for its two lines ends in "See more…"** (`ReadLine`, Will, 2026-12-23), which
 opens all of it in a sheet. The box under the board never grows: that moved the whole table.
@@ -374,16 +403,17 @@ what trackers and analysers read (`lib/handHistory.ts`, pure).
   `pip-hands`). `appendReviewHand` writes each finished hand there as well as to
   the session, cut down by `slimHand` to what the format has a line for: about a
   kilobyte a hand. No cap and no pruning; Settings shows the count and can clear
-  it. This is this fork's departure from "one session, and the next one replaces
-  it": the review still holds one session, the archive holds all of them.
-  Multiplayer rooms are not archived. Not in the backup, not synced.
+  it. The review still holds one session, and the next one replaces it; the
+  archive holds all of them. Multiplayer rooms are not archived. Not in the
+  backup, not synced.
 - **On a phone it goes through the share sheet** (`saveTextFile` in
   `lib/handHistoryFile.ts`). A home-screen web app on an iPhone has no
   downloads; the sheet has "Save to Files". Elsewhere it is a download.
 - **Exact or left out.** Each hand is checked before it is written: the chips
   that went in must equal the chips paid out. A hand that fails, a Mystery Card
-  hand, or one recorded before `HandRecord.payouts` existed is skipped, and the
-  screen says how many.
+  hand, one recorded before `HandRecord.payouts` existed, or one a reload
+  interrupted (its opening stacks are only known at the deal) is skipped, and
+  the screen says how many.
 - **Play money, no currency.** A tournament is written as a freeroll with levels
   counted from the blinds; a cash table as a play-money ring game. No `$` appears.
 - **Only what the table showed.** The hero's cards and hands turned over at a
@@ -515,6 +545,7 @@ module may take a *type* from the free one and nothing else.
 | How a move is rated, in the review | `lib/review/heroMove.ts`, and `seenMove.ts` for other seats |
 | A game's accuracy | `lib/review/accuracy.ts` and `game_accuracy` in the database (see [Accuracy](#accuracy)) |
 | When the aside is shown | `lib/review/moveGrade.ts` (+ `tests/moveGrade.test.ts`) |
+| Which mistakes come back, and when | `lib/mistakes/spot.ts`, `lib/mistakes/deck.ts` (+ `tests/mistakes.test.ts`) |
 | Which hands get picked out | `lib/review/highlights.ts` |
 | What the report says | `lib/deepCoach.ts` (+ `tests/deepCoach.test.ts`) |
 | Where a healthy number sits | `BANDS` in `lib/deepCoach.ts` — the meters draw from it |

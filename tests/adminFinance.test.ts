@@ -1,5 +1,6 @@
 import test from 'ava'
 import {
+  afterStoreCut,
   byCategory,
   inMonth,
   type Line,
@@ -65,6 +66,14 @@ test('the ledger takes costs from income, month by month', (t) => {
   ])
 })
 
+test('subscriptions are income on top of the lines', (t) => {
+  const lines = [line({}), line({ id: 2, kind: 'income', pence: 100, cadence: 'once' })]
+  t.deepEqual(ledger(lines, ['2026-10', '2026-11'], { '2026-10': 599 }), [
+    { month: '2026-10', income: 699, costs: 2000, profit: -1301 },
+    { month: '2026-11', income: 0, costs: 2000, profit: -2000 },
+  ])
+})
+
 test('running costs leave out one-offs and income', (t) => {
   const lines = [
     line({}),
@@ -99,4 +108,8 @@ test('pounds as typed become pence, and anything else is refused', (t) => {
   t.is(toPence('1.234'), null)
   t.is(toPence('twelve'), null)
   t.is(toPence(''), null)
+})
+
+test('a sale in the app counts less the store’s 30%', (t) => {
+  t.is(Math.round(afterStoreCut(4900)), 3430)
 })
