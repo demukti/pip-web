@@ -18,7 +18,8 @@ from the core.**
 Free, permanently: the whole ten-venue ladder, the Rail's cash games, the challenge tables,
 the Daily Deal, the Chip Shop economy, the Kitchen Table freeroll, the read on every hand as
 you finish it, the end-of-run card, the two drills a beginner starts on — *What have you
-got?* and *Which hand wins?* — every written guide, the odds calculator, and sync.
+got?* and *Which hand wins?* — every written guide, the odds calculator, playing in person
+([in-person.md](./in-person.md)), and sync.
 
 Behind the check: **every side table**, every game that is not Hold'em (Pot-Limit Omaha,
 Short Deck, Omaha Hi-Lo and blackjack; Five-Card Draw was one until it went free on
@@ -396,7 +397,7 @@ and the Terms section is four numbers that agree until one of them is edited.
 an own-row-only policy, so a `member: true` in the profile blob would be settable by editing
 localStorage — not a weak lock, no lock. `supabase/migrations/…_memberships.sql` grants
 `select` on your own row and **nothing else**; the Stripe webhook writes it with the service
-role (and `revenuecat-webhook` for the stores). `tests/entitlement.test.ts` fails the build if a mutation against that table ever
+role (and `revenuecat-webhook` for the stores, and Team Pip through the admin panel, [admin.md](./admin.md) → Giving a membership). `tests/entitlement.test.ts` fails the build if a mutation against that table ever
 appears in the client, or if the migration grows an insert/update/delete policy.
 
 ## Bought in the app (2026-10-09)
